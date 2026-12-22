@@ -3,7 +3,8 @@
 const { app, shell } = require('electron');
 const { fileURLToPath } = require('url');
 const { INDEX_PATH } = require('./paths');
-const { isFilm } = require('./state');
+const { S, isFilm, toWin } = require('./state');
+const { publicUrl } = require('../src/lib/sync-lib');
 
 const isWebUrl = (u) => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } };
 
@@ -24,6 +25,10 @@ function assertApp(e) {
   if (!fromApp(e)) throw new Error('forbidden');
 }
 
+// Birgə izləmədə səhifəni partnyor da seçə bilir: ictimai sayt (yönləndirmə və ya skriptlə) kompüterin özünə və ev şəbəkəsinə
+// apara bilməz. Ev şəbəkəsindəki saytı istifadəçi özü açıbsa, onun daxilindəki keçidlər işləyir
+const homeJump = (ev, url) => S.filmView && ev?.isMainFrame !== false && !publicUrl(url) && publicUrl(S.filmFrom);
+
 // Heç bir pəncərə/webview tətbiqdən kənara çıxa bilməsin.
 // Kino brauzeri yalnız http/https saytlara gedə bilər; tətbiq pəncərəsi yalnız öz səhifəsinə.
 function guardNavigation() {
@@ -31,8 +36,12 @@ function guardNavigation() {
     const allowed = (url) => (isFilm(wc) ? isWebUrl(url) : isAppUrl(url));
     // Tətbiqin öz pəncərəsinin qoşulmaları main/watch.js-də yoxlanılır, qalan hər yerdə <webview> qadağandır
     wc.on('will-attach-webview', (ev) => { if (!isAppUrl(wc.getURL())) ev.preventDefault(); });
-    wc.on('will-navigate', (ev, url) => { if (!allowed(url)) ev.preventDefault(); });
-    wc.on('will-redirect', (ev, url) => { if (!allowed(url)) ev.preventDefault(); });
+    const guard = (ev, url) => {
+      if (!allowed(url)) ev.preventDefault();
+      else if (isFilm(wc) && homeJump(ev, url)) { ev.preventDefault(); toWin('watch-blocked'); }
+    };
+    wc.on('will-navigate', guard);
+    wc.on('will-redirect', guard);
     wc.setWindowOpenHandler(({ url }) => {
       if (isFilm(wc)) {
         // Reklam popup-ları bloklanır; eyni saytın "yeni tab" linki isə həmin pəncərədə açılır

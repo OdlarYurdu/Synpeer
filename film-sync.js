@@ -1,12 +1,14 @@
 // Birgə izləmə: videonu ortaq vaxt xəttinə bağlı saxlayır (Kino sessiyasının preload-u, hər çərçivədə yüklənir).
-// Əmr gəlməyincə heç nə etmir. Sayta heç bir API açılmır: kod ayrı (təcrid olunmuş) dünyadadır, sayt onu görmür və dəyişə bilmir.
+// Əmr gəlməyincə heç nə etmir. Sayta heç bir API açılmır: kod ayrı (təcrid olunmuş) dünyadadır, sayt onu görmür və dəyişə bilmir
+// (yeganə istisna — 'sync-view': birbaşa görünüşdə saytın tam ekran çağırışı əvəz olunur).
 //
 // main → 'sync-set'  { v, play, pos, at, d, vol } | null   at — BU səhifənin saatı ilə (performance.now), gələcəkdə ola bilər
 // main → 'sync-ping' n  → 'sync-pong' { n, now }    saatların fərqi üçün
 // → main 'sync-side'  vəziyyət (saniyədə 4 dəfə)
+// main → 'sync-view'  bu, birbaşa görünüşdür  → 'sync-full'  istifadəçi saytda tam ekran istədi
 // → main 'sync-act'   { a: 'play' | 'pause' | 'seek', pos }  yalnız istifadəçinin öz hərəkəti
 'use strict';
-const { ipcRenderer } = require('electron');
+const { ipcRenderer, contextBridge } = require('electron');
 
 // ---------- Düzəliş ----------
 // Fərq kiçikdirsə, video hiss olunmadan bir az tez/yavaş oynadılır (səsin tonu dəyişmir), böyükdürsə, sarınır.
@@ -33,17 +35,43 @@ let seekLead = 0.12;
 let ownUntil = 0; // bu ana qədər gələn hadisələr bizim öz əməlimizdir
 let actTimer = null, seekFrom = null;
 let refused = 0;
+let jumps = 0; // bir əmrdə dayanmış videonu yerinə qaytarma cəhdləri (sarına bilməyən yayımda sonsuz dövr olmasın)
 let vol = null; // tətbiqin səs slayderi; yalnız dəyişəndə tətbiq olunur
 
 const now = () => performance.now();
 const own = (ms = 600) => { ownUntil = now() + ms; };
 const running = () => !!T && T.play;
 const want = () => (running() ? T.pos + Math.max(0, now() - T.at) / 1000 : T.pos);
-// Reklam: YouTube-da pleyerin öz işarəsi; başqa saytlarda videonun uzunluğu filminkindən fərqlidir (reklam çarxı)
-const adOn = () => !!document.querySelector('.html5-video-player.ad-showing')
-  || (!!T?.d && !!video && Number.isFinite(video.duration) && Math.abs(video.duration - T.d) > Math.max(5, T.d * 0.02));
+const differs = (d, x) => Math.abs(d - x) > Math.max(5, x * 0.02);
+// Reklam: YouTube-da pleyerin öz işarəsi; başqa saytlarda videonun uzunluğu filminkindən fərqlidir (reklam çarxı).
+// Eyni filmin başqa nüsxəsi (dublyaj, montaj) isə reklam deyil: hər ikisi 10 dəqiqədən uzundur, fərq 30 %-dən çox deyil və
+// bir müddət dəyişmir. Səhifə belə açılıbsa 5 san, film gedərkən dəyişibsə (növbəti seriya da ola bilər) 20 san gözlənilir.
+const COPY = { min: 600, share: 0.3, firstMs: 5000, laterMs: 20000 };
+let base = 0; // bu səhifədəki filmin uzunluğu (0 — hələ bilinmir)
+let odd = null; // başqa uzunluqlu video: { d, at }
+function adOn() {
+  if (document.querySelector('.html5-video-player.ad-showing')) return true;
+  const d = video?.duration;
+  if (!T?.d || !Number.isFinite(d)) return false;
+  if (!differs(d, T.d)) { base = T.d; odd = null; return false; }
+  if (base && !differs(d, base)) { odd = null; return false; }
+  if (odd?.d !== d) odd = { d, at: now() };
+  const copy = Math.min(d, T.d) >= COPY.min && Math.abs(d - T.d) <= T.d * COPY.share && want() < Math.min(d, T.d) * 0.95;
+  if (!copy || now() - odd.at < (base ? COPY.laterMs : COPY.firstMs)) return true;
+  base = d;
+  odd = null;
+  return false;
+}
 
+// Pleyer videonu dəyişib (dublyaj, keyfiyyət): köhnəsi görünmədən oynamağa davam etməsin
+function dropVideo() {
+  for (const [e, f] of HOOKS) video.removeEventListener(e, f, true);
+  if (video.playbackRate !== 1) video.playbackRate = 1;
+  if (!video.paused) video.pause();
+  video = null;
+}
 function findVideo() {
+  if (video?.isConnected === false) dropVideo();
   let best = 0, v = null;
   const vids = [...document.querySelectorAll('video')];
   // Bəzi pleyerlər videonu shadow DOM-da gizlədir (media.js də belə axtarır)
@@ -55,8 +83,9 @@ function findVideo() {
     if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
   }
   if (v === video || !v) return;
-  if (video) for (const [e, f] of HOOKS) video.removeEventListener(e, f, true);
+  if (video) dropVideo();
   video = v;
+  refused = jumps = 0;
   if (vol !== null) v.volume = vol;
   if (T && v.preload !== 'auto') v.preload = 'auto'; // başlamamış video da yüklənsin, yoxsa "hazır" olmaz
   errs = [];
@@ -96,7 +125,8 @@ function tick() {
     setRate(1);
     if (!video.paused) pause();
     // Dayananda hər iki ekranda eyni kadr olsun
-    if (!video.seeking && video.readyState > 0 && Math.abs(video.currentTime - T.pos) > 0.02 && now() > quietUntil) jump(T.pos);
+    const pos = Number.isFinite(video.duration) ? Math.min(T.pos, Math.max(0, video.duration - 0.1)) : T.pos; // buradakı nüsxə qısa ola bilər
+    if (!video.seeking && video.readyState > 0 && Math.abs(video.currentTime - pos) > 0.02 && now() > quietUntil && jumps < 5) { jumps++; jump(pos); }
     return;
   }
   if (now() < T.at - startLead * 1000) { if (!video.paused) pause(); if (!startTimer) begin(); return; }
@@ -159,6 +189,28 @@ function side() {
   });
 }
 
+// Saytın tam ekranı kameraları və düymələri örtərdi, rədd edilsə isə istək Chromium-da asılı qalır (film.js). Ona görə çağırış
+// brauzerə çatmır: sayt rədd cavabı alır, tətbiq isə öz tam ekranını açır/bağlayır — yalnız istifadəçinin öz hərəkəti ilə
+let fullReady = false;
+ipcRenderer.on('sync-view', () => {
+  if (fullReady) return;
+  fullReady = true;
+  contextBridge.executeInMainWorld({
+    func: (ask) => {
+      const no = function () {
+        ask();
+        setTimeout(() => this.dispatchEvent(new Event('fullscreenerror', { bubbles: true, composed: true })));
+        return Promise.reject(new TypeError('Permissions check failed'));
+      };
+      const quiet = function () { no.call(this).catch(() => {}); }; // köhnə adlar heç nə qaytarmır
+      for (const [C, names, f] of [[Element, ['requestFullscreen'], no], [Element, ['webkitRequestFullscreen', 'webkitRequestFullScreen'], quiet],
+        [HTMLVideoElement, ['webkitEnterFullscreen', 'webkitEnterFullScreen'], quiet]]) {
+        for (const k of names) if (k in C.prototype) Object.defineProperty(C.prototype, k, { value: f, configurable: true, writable: true });
+      }
+    },
+    args: [() => { if (navigator.userActivation.isActive) ipcRenderer.send('sync-full'); }],
+  });
+});
 ipcRenderer.on('sync-ping', (_e, n) => ipcRenderer.send('sync-pong', { n, now: now() }));
 ipcRenderer.on('sync-set', (_e, next) => {
   const was = T;
@@ -171,7 +223,8 @@ ipcRenderer.on('sync-set', (_e, next) => {
   }
   if (next.vol >= 0 && next.vol <= 1 && next.vol !== vol) { vol = next.vol; if (video) video.volume = vol; }
   // İstifadəçinin yarımçıq hərəkəti (actTimer) qalır: gözləmə əmri onun sarımasını ləğv etməsin
-  if (was?.v !== T.v) { clearTimeout(startTimer); startTimer = null; quietUntil = 0; errs = []; refused = 0; }
+  if (was?.v !== T.v) { clearTimeout(startTimer); startTimer = null; quietUntil = 0; errs = []; refused = jumps = 0; }
+  if (was?.d !== T.d) { base = 0; odd = null; } // başqa film
   if (!timer) { timer = setInterval(tick, 100); sideTimer = setInterval(side, 250); }
   tick();
   side();

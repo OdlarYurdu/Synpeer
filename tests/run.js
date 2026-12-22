@@ -19,6 +19,7 @@ const SUITES = {
   security: { file: 'security.e2e.js', about: 'Təsdiqsiz mesajlar, partnyor idarəsi, çat HTML, Nostr saxta/köhnə/təkrar hadisələr' },
   kino: { file: 'kino.e2e.js', electron: true, about: 'Electron: Kino brauzeri, pleyer, bərpa, diaqnostika, yeniləmə' },
   watch: { file: 'watch.e2e.js', electron: true, about: 'Electron: Birgə izləmə — iki proqram, şəbəkə gecikməsi, həqiqi vaxt fərqi' },
+  site: { file: 'site.e2e.js', electron: true, about: 'Electron: Birgə izləmə — saytların davranışı (yeni tab, tam ekran, yönləndirmə, ilişmə, qısa klip)' },
   hidpi: { file: 'hidpi.e2e.js', electron: true, extra: true, about: 'Electron: HiDPI tam ekranda siçan (WP_DSF=2.5, böyük ekran)' },
 };
 
@@ -30,16 +31,22 @@ if (args.includes('--list')) {
 const pick = args.length ? args : Object.keys(SUITES).filter((k) => !SUITES[k].extra);
 for (const k of pick) if (!SUITES[k]) { console.error(`Naməlum suit: ${k} (bax --list)`); process.exit(2); }
 
+const FILMS = [ // fayl, ölçü, uzunluq (san), keyfiyyət
+  ['film.webm', '1280x720', 120, '700k'],
+  ['short.webm', '320x180', 20, '100k'], // birgə izlənməyəcək qədər qısa klip
+];
 function ensureFilm() {
-  const f = path.join(__dirname, 'fixtures/filmsite/film.webm');
-  if (fs.existsSync(f)) return;
-  console.log('• Test filmi yaradılır (ffmpeg, 2 dəq, 720p + 440 Hz səs)…');
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
-    '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30:duration=120',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=120',
-    '-c:v', 'libvpx', '-b:v', '700k', '-deadline', 'realtime', '-cpu-used', '8', '-g', '60',
-    '-c:a', 'libopus', '-b:a', '64k', f], { stdio: 'inherit' });
-  if (r.error || r.status !== 0) { console.error('ffmpeg tapılmadı və ya alınmadı — Kino testləri üçün lazımdır'); process.exit(2); }
+  for (const [name, size, sec, rate] of FILMS) {
+    const f = path.join(__dirname, 'fixtures/filmsite', name);
+    if (fs.existsSync(f)) continue;
+    console.log(`• Test videosu yaradılır (ffmpeg, ${sec} san, ${size} + 440 Hz səs)…`);
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', `testsrc=size=${size}:rate=30:duration=${sec}`,
+      '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${sec}`,
+      '-c:v', 'libvpx', '-b:v', rate, '-deadline', 'realtime', '-cpu-used', '8', '-g', '60',
+      '-c:a', 'libopus', '-b:a', '64k', f], { stdio: 'inherit' });
+    if (r.error || r.status !== 0) { console.error('ffmpeg tapılmadı və ya alınmadı — Kino testləri üçün lazımdır'); process.exit(2); }
+  }
 }
 
 const runOne = (name) => new Promise((resolve) => {

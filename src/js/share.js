@@ -43,9 +43,12 @@ async function captureDisplay(wantAudio, fromPicker, film = false) {
       // Kino brauzeri: sayt birbaşa tutulur, səs yalnız filmdən
       const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
       hold = await filmHoldStart();
+      // Gözləyərkən partnyor birgə izləmə açıb: Kino-nun yerini onun görünüşü tutub, o tutulmamalıdır
+      if (syncOn()) { stopTracks(hold); return false; }
       await window.desktop.film.select(); // seçim tutmadan dərhal əvvəl: gözləyərkən başqa mənbə seçilə bilərdi
       const [w, h] = filmHD ? [1920, 1080] : [1600, 900];
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }, audio });
+      if (syncOn()) { stopTracks(stream); stopTracks(hold); return false; }
       setupShare(stream, true, true);
       S.filmHold = hold;
       return true;
@@ -70,6 +73,7 @@ async function captureDisplay(wantAudio, fromPicker, film = false) {
 }
 
 function setupShare(stream, wantAudio, film = false) {
+  if (!film) syncClose(); // birgə izləmə açıqdırsa, bağlanır: ikisi eyni anda ola bilməz
   if (S.screenStream) stopShare(true, !film); // yeni Kino paylaşımı köhnəni əvəz edirsə, Kino-nu bağlama
   S.screenStream = stream;
   S.filmShare = film;

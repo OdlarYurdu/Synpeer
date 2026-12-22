@@ -1,7 +1,7 @@
 {
   "name": "synpeer",
   "productName": "Synpeer",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "İki nəfərlik birlikdə film izləmə: ekran paylaşımı, çat, səs/video zəngi",
   "main": "main.js",
   "author": "Synpeer",
@@ -18,7 +18,7 @@
     "dist": "electron-builder --win nsis --x64 --publish never",
     "test": "node tests/run.js",
     "test:unit": "node --test tests/unit/*.test.js",
-    "test:e2e": "node tests/run.js room social reconnect signal security kino watch"
+    "test:e2e": "node tests/run.js room social reconnect signal security kino watch site"
   },
   "devDependencies": {
     "acorn": "8.19.2",

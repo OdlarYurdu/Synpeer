@@ -6,6 +6,7 @@ const film = require('./film');
 const media = require('./media');
 const { S, isFilm, filmAlive, toWin } = require('./state');
 const { assertApp, isWebUrl } = require('./security');
+const { cleanTarget, cleanState, cleanAct } = require('./watch-clean');
 
 const ATTACH_MS = 10000;
 let lastInput = 0, lastMove = 0;
@@ -25,9 +26,13 @@ function guardAttach(win) {
     if (!w) { wc.close(); return; }
     film.adopt(wc);
     wc.on('input-event', onInput);
+    wc.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') toWin('watch-esc'); });
+    // Tam ekran çağırışı əvəz olunsun (film-sync.js); təkrarı zərərsizdir. Pleyer çərçivəsinə set() də bildirir
+    for (const e of ['dom-ready', 'did-frame-finish-load']) wc.on(e, () => { for (const f of wc.mainFrame.framesInSubtree) post(f, 'sync-view'); });
     // Yeni səhifə videonu özü başlada bilər — ortaq vaxt xətti pleyerə çatana qədər səssizdir
     wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { target = null; media.resetFrame(); wc.setAudioMuted(true); } });
     const nav = (url, inPage) => {
+      if (isWebUrl(url)) S.filmFrom = url; // görünüşün ilk about:blank-ı sayılmır
       const user = Date.now() - lastInput < 8000;
       lastInput = 0; // bir klik — bir keçid; sonrakı yönləndirmələri partnyorun səhifəsi özü edəcək
       toWin('watch-nav', { url, user, inPage });
@@ -68,13 +73,14 @@ function ping() {
     post(f, 'sync-ping', n);
   });
 }
-const num = (x) => typeof x === 'number' && Number.isFinite(x);
-function set(key, t) {
+// free: bu səhifə üçün vaxt xətti olmayacaq — səs qaytarılır
+function set(key, t, free) {
   const f = player();
   if (!f || keyOf(f) !== key) return false;
+  if (target !== f) post(f, 'sync-view');
   target = f;
   post(f, 'sync-set', t);
-  if (t) S.film.webContents.setAudioMuted(false);
+  if (t || free === true) S.film.webContents.setAudioMuted(false);
   return true;
 }
 
@@ -90,25 +96,25 @@ function registerWatchIpc() {
     return 'attach';
   });
   ipcMain.handle('watch-ping', (e) => { assertApp(e); return ping(); });
-  ipcMain.handle('watch-set', (e, key, t) => {
+  ipcMain.handle('watch-set', (e, key, t, free) => {
     assertApp(e);
     if (typeof key !== 'string') throw new Error('bad key');
-    if (t !== null && !(t && Number.isInteger(t.v) && typeof t.play === 'boolean' && num(t.pos) && num(t.at) && num(t.d) && num(t.vol))) throw new Error('bad target');
-    return set(key, t && { v: t.v, play: t.play, pos: t.pos, at: t.at, d: t.d, vol: t.vol });
+    return set(key, cleanTarget(t), free);
   });
   ipcMain.on('sync-pong', (e, r) => {
     const p = isFilm(e.sender) && e.senderFrame ? pings.get(r?.n) : null;
     if (p && p.key === keyOf(e.senderFrame)) p.done(r.now);
   });
   ipcMain.on('sync-side', (e, s) => {
-    if (!fromPlayer(e) || !s || typeof s !== 'object') return;
-    const out = {};
-    for (const k of ['v', 't', 'd', 'rs', 'ahead', 'e', 'rate']) out[k] = num(s[k]) ? s[k] : null;
-    toWin('watch-side', { ...out, ad: s.ad === true, busy: s.busy === true });
+    const x = fromPlayer(e) && cleanState(s);
+    if (!x) return;
+    media.viewSide(x);
+    toWin('watch-side', x);
   });
+  ipcMain.on('sync-full', (e) => { if (isFilm(e.sender)) film.viewFullscreen(); });
   ipcMain.on('sync-act', (e, a) => {
-    if (!fromPlayer(e) || !['play', 'pause', 'seek'].includes(a?.a) || !num(a.pos)) return;
-    toWin('watch-act', { a: a.a, pos: a.pos });
+    const x = fromPlayer(e) && cleanAct(a);
+    if (x) toWin('watch-act', x);
   });
 }
 

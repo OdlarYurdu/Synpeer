@@ -1,6 +1,7 @@
 // Synpeer — Birgə izləmə: ortaq saat, ortaq vaxt xətti və qərarlar (təmiz funksiyalar, brauzersiz test olunur).
 // Görüntü göndərilmir: hər kompüter eyni videonu özü açır. İkisinin eyni anda eyni kadrı göstərməsi üç şeyə bağlıdır:
-//   1. ortaq saat — iki kompüterin saatlarının fərqi ölçülür (NTP üsulu; internet gecikməsi nəticəyə qarışmır);
+//   1. ortaq saat — iki kompüterin saatlarının fərqi ölçülür (NTP üsulu: internet gecikməsinin təsiri çıxılır,
+//      qalan səhv gediş və qayıdış gecikmələri fərqinin yarısı qədərdir);
 //   2. ortaq vaxt xətti — "ortaq saatla T anında video P saniyədədir". Hər başlanğıc GƏLƏCƏK bir ana təyin olunur ki,
 //      əmr hər iki tərəfə çatmış olsun və ikisi birlikdə başlasın;
 //   3. gözləmə — birində video hazır deyilsə (bufer, reklam, yüklənmə), ikisi də eyni kadrda dayanıb gözləyir.
@@ -61,17 +62,21 @@
   }
 
   // ---------- 3. Gözləmə ----------
-  // Tərəfin vəziyyəti: { v, t, d, rs, ahead, ad, at } (at — vəziyyətin alındığı an, ortaq saatla)
+  // Tərəfin vəziyyəti: { v, t, d, rs, ahead, ad, busy, e, at }: busy — istifadəçi bu an sarıyır; e — xəttdən fərq (san);
+  // at — vəziyyətin alındığı an, ortaq saatla
   const W = { stallMs: 350, readyMs: 250, ahead: 2, near: 0.15, staleMs: 4000, farSec: 1.5, farMs: 3000 };
   // Video göstərilən yerdədir və dərhal oynaya bilər
   function ready(s, T, now) {
     if (!s || now - s.at > W.staleMs || s.v !== T.v || s.ad || !(s.rs >= 3)) return false;
-    if (Math.abs(s.t - T.pos) > W.near) return false;
+    // Bu tərəfdəki nüsxə bir az qısa ola bilər: onda sonuncu kadr da "göstərilən yer" sayılır
+    if (Math.abs(s.t - (s.d > 0 ? Math.min(T.pos, Math.max(0, s.d - 0.1)) : T.pos)) > W.near) return false;
     return s.ahead >= Math.min(W.ahead, Math.max(0, (s.d || Infinity) - s.t - 0.3));
   }
   const stuck = (s, T, now) => !s || now - s.at > W.staleMs || (s.v === T.v && !s.busy && (s.ad || !(s.rs >= 3)));
   // Pleyer hazırdır, amma oynamır və ya başqa yerdədir (sayt videonu özü dayandırır)
   const far = (s, T, now) => !!s && s.v === T.v && !s.busy && !s.ad && Math.abs(s.t - posAt(T, Math.min(now, s.at))) > W.farSec;
+  // Gözlənilməyən tərəf film gedə-gedə xəttə çatıb: bundan sonra yenə birlikdə
+  const caught = (s, T, now) => !!s && now - s.at <= W.staleMs && s.v === T.v && !s.ad && !s.busy && s.rs >= 3 && Math.abs(s.t - posAt(T, Math.min(now, s.at))) < 1;
   const differs = (d, T) => T.d > 0 && d > 0 && Math.abs(d - T.d) > Math.max(5, T.d * 0.02);
   // Bütün tərəflərdə xəttdəkindən başqa, bir-birinə bərabər uzunluqda film varsa — onun uzunluğu
   function otherFilm(T, sides, min) {
@@ -104,7 +109,8 @@
         badAt ||= now;
         const ad = bad.find((s) => s?.ad);
         if (!ad && now - badAt < W.stallMs) return null;
-        // İlişən tərəfin gördüyü yerdən davam edilir: heç kim heç nə buraxmır
+        // İlişən tərəfin gördüyü yerdən davam edilir ki, heç kim heç nə buraxmasın. 10 saniyədən çox geridədirsə (səhifəsini
+        // yeniləyib, indicə qoşulub), film geri qaytarılmır: o tərəf xəttin yerinə keçir
         const at = bad.filter((s) => s && !s.ad && Number.isFinite(s.t)).map((s) => s.t);
         const pos = Math.min(posAt(T, now), ...at);
         return next(T, now, { hold: ad ? 'ad' : 'buffer', pos: Math.max(0, posAt(T, now) - pos > 10 ? posAt(T, now) : pos) });
@@ -127,14 +133,22 @@
     return x.href.length <= 2000 ? x.href : null;
   }
 
-  // Partnyordan gələn vaxt xəttinin yoxlanması
+  // İctimai sayt ünvanı: kompüterin özü, IP və ev şəbəkəsinin adları yox
+  function publicUrl(u) {
+    let h;
+    try { h = new URL(u).hostname; } catch { return false; }
+    return /\.[a-z][a-z0-9-]*$/i.test(h) && !/(\.(local|localhost|localdomain|internal|intranet|lan|home|corp|private|arpa)|(^|\.)fritz\.box)$/i.test(h);
+  }
+
+  // Partnyordan gələn vaxt xəttinin yoxlanması. Müqayisə ("10" >= 0) mətni də buraxar, ona görə tip ayrıca yoxlanılır
+  const sec = (x) => (Number.isFinite(x) && x > 0 && x < 1e6 ? x : 0); // saniyə; başqa hər şey 0
   const HOLDS = new Set([null, 'load', 'seek', 'buffer', 'ad']);
   function cleanLine(T) {
     if (!T || typeof T !== 'object') return null;
     const url = typeof T.url === 'string' ? videoUrl(T.url) : null;
     if (!url || !Number.isInteger(T.v) || T.v < 0 || !HOLDS.has(T.hold ?? null)) return null;
-    if (!(T.pos >= 0 && T.pos < 1e6) || !Number.isFinite(T.at)) return null;
-    return { v: T.v, url, d: T.d > 0 && T.d < 1e6 ? T.d : 0, play: T.play === true, hold: T.hold ?? null, pos: T.pos, at: T.at };
+    if (sec(T.pos) !== T.pos || !Number.isFinite(T.at)) return null;
+    return { v: T.v, url, d: sec(T.d), play: T.play === true, hold: T.hold ?? null, pos: T.pos, at: T.at };
   }
   function cleanSide(s) {
     if (!s || typeof s !== 'object' || !Number.isInteger(s.v)) return null;
@@ -142,5 +156,5 @@
     return { v: s.v, t: Math.max(0, n(s.t)), d: Math.max(0, n(s.d)), rs: n(s.rs), ahead: n(s.ahead), ad: s.ad === true, busy: s.busy === true, e: Number.isFinite(s.e) ? s.e : null };
   }
 
-  return { clock, running, posAt, open, lead, command, ready, referee, otherFilm, differs, videoUrl, cleanLine, cleanSide, W };
+  return { clock, running, posAt, open, lead, command, ready, caught, referee, otherFilm, differs, videoUrl, publicUrl, sec, cleanLine, cleanSide, W };
 });

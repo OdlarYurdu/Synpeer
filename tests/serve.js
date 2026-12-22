@@ -12,6 +12,8 @@ const TYPES = {
   '.woff2': 'font/woff2', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
 };
 
+const STALL = 700000; // bayt
+
 function serve(dir, port, tls) {
   const root = path.resolve(dir);
   const onReq = (req, res) => {
@@ -42,6 +44,9 @@ function serve(dir, port, tls) {
       const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
       if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
       res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
+      // ?stall=1 — server ilk hissədən sonra susur (bağlantı açıq qalır): film başlayır, sonra buferi bitir. Faylın sonundakı
+      // indeks verilir, yoxsa film heç başlamazdı
+      if (req.url.includes('stall=1') && start < size - 100000) { if (start < STALL) fs.createReadStream(f, { start, end: Math.min(end, STALL) }).pipe(res, { end: false }); return; }
       fs.createReadStream(f, { start, end }).pipe(res);
     } else {
       res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size, 'Cache-Control': 'no-store' });

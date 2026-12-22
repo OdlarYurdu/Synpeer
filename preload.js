@@ -34,12 +34,14 @@ contextBridge.exposeInMainWorld('desktop', {
   watch: {
     open: (url) => ipcRenderer.invoke('watch-open', String(url)),
     ping: () => ipcRenderer.invoke('watch-ping'),
-    set: (key, t) => ipcRenderer.invoke('watch-set', String(key), t),
+    set: (key, t, free) => ipcRenderer.invoke('watch-set', String(key), t, free === true),
     onSide: (cb) => { ipcRenderer.on('watch-side', (_e, s) => cb(s)); },
     onAct: (cb) => { ipcRenderer.on('watch-act', (_e, a) => cb(a)); },
     onNav: (cb) => { ipcRenderer.on('watch-nav', (_e, n) => cb(n)); },
     onInput: (cb) => { ipcRenderer.on('watch-input', () => cb()); },
     onClosed: (cb) => { ipcRenderer.on('watch-closed', () => cb()); },
+    onBlocked: (cb) => { ipcRenderer.on('watch-blocked', () => cb()); },
+    onEsc: (cb) => { ipcRenderer.on('watch-esc', () => cb()); },
   },
   // Kino brauzeri
   film: {

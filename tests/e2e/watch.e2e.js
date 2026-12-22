@@ -64,6 +64,7 @@ async function gap(A, B, ms = 2000) {
   const shown = async (x) => x.win.textContent('#fbSync');
 
   await t('qoşulma', async () => {
+    for (const x of [A, B]) await x.win.evaluate(() => Y.trusted.add('evvelki.example')); // əvvəlki partnyora verilmiş icazə
     await A.win.fill('#nameInput', 'Hacı'); await A.win.fill('#roomInput', ROOM); await A.win.click('#joinBtn');
     await A.win.waitForFunction(() => document.querySelector('#statusText').textContent.includes('gözlənilir'), null, { timeout: 25000 });
     await B.win.fill('#nameInput', 'Stark'); await B.win.fill('#roomInput', ROOM); await B.win.click('#joinBtn');
@@ -75,6 +76,7 @@ async function gap(A, B, ms = 2000) {
       c.send = (m) => { last = Math.max(last, performance.now() + 60 + Math.random() * 30); setTimeout(() => send(m), last - performance.now()); };
       Y.hostClock.reset();
     });
+    ok((await Promise.all([A, B].map((x) => x.win.evaluate(() => Y.trusted.size)))).join() === '0,0', 'Əvvəlki partnyora verilmiş icazə yenisinə keçmir');
     ok(true, 'İki tam proqram qoşuldu, hər ikisi birgə izləməni bacarır');
   });
 
@@ -143,6 +145,36 @@ async function gap(A, B, ms = 2000) {
     ok(g.good, `Reklamdan sonra birlikdə davam: fərq ${g.text}`);
   });
 
+  await t('partnyor başqa səhifədə', async () => {
+    const film = await B.win.evaluate(() => Y.T.url);
+    const address = async (u) => { await B.win.evaluate((u) => { el.fbUrl.value = u; el.fbForm.requestSubmit(); }, u); };
+    await address(FILM.replace('filmpage/', 'cases/?m=blank'));
+    await A.win.waitForFunction(() => !el.fbSkip.classList.contains('hidden'), null, { timeout: 10000 });
+    ok((await shown(A)).includes('başqa səhifədədir') && await A.player('document.querySelector("video").paused'), 'Film gözləyir, səbəbi və "Onsuz davam et" görünür');
+    await wake(A); await Z(400);
+    await A.win.screenshot({ path: `${OUT}/watch-skip.png` });
+    await A.win.click('#fbSkip');
+    await A.win.waitForFunction(running, null, { timeout: 5000 });
+    await Z(1500);
+    ok(!await A.player('document.querySelector("video").paused') && !await A.win.isVisible('#fbSkip'), 'Bu tərəf onsuz davam edir');
+    await address(film);
+    await both(running, null, 20000);
+    await A.win.waitForFunction(() => !Y.skip, null, { timeout: 15000 });
+    await Z(3500);
+    const g = await gap(A, B);
+    ok(g.good, `Partnyor qayıtdı → yenidən birlikdə: fərq ${g.text}`);
+  });
+
+  await t('uzun sayt adı', async () => {
+    await B.win.evaluate(() => send({ type: 'sy-open', url: `https://${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.example/x`, d: 0, pos: 0 }));
+    await A.win.waitForSelector('#watchAsk:not(.hidden)', { timeout: 5000 });
+    const fit = await A.win.evaluate(() => { const p = el.watchAskText, c = p.parentElement; return p.scrollWidth <= p.clientWidth + 1 && c.scrollWidth <= c.clientWidth + 1 && p.textContent.includes('c'.repeat(60) + '.example'); });
+    await A.win.screenshot({ path: `${OUT}/watch-long.png` });
+    ok(fit, 'Uzun sayt adı pəncərəyə bütöv sığır');
+    await A.win.click('#watchNo');
+    await both(running, null, 10000);
+  });
+
   await t('saytın pleyeri', async () => {
     await A.click();
     await both(() => Y.T && !Y.T.play, null, 6000);
@@ -161,6 +193,15 @@ async function gap(A, B, ms = 2000) {
     ok(g.good, `YouTube kimi səhifə: fərq ${g.text}`);
     const r = await A.player('JSON.stringify([innerWidth, document.querySelector("#movie_player").getBoundingClientRect().width])').then(JSON.parse);
     ok(r[0] === r[1], `Pleyer bütün sahəni tutur (${r.join(' / ')})`);
+    // Qonaq başqa video açır, sonra panelin "Geri" düyməsini basır
+    await B.win.evaluate(() => { el.fbUrl.value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa'; el.fbForm.requestSubmit(); });
+    await both(() => /v=aaaaaaaaaaa$/.test(Y.T?.url || '') && /v=aaaaaaaaaaa$/.test(Y.page), null, 10000);
+    await both(running, null, 20000);
+    await wake(B);
+    await B.win.click('#fbBack', { timeout: 5000 });
+    await both(() => /v=dQw4w9WgXcQ$/.test(Y.T?.url || ''), null, 10000);
+    await both(running, null, 20000);
+    ok(true, 'Qonağın "Geri" düyməsi əvvəlki videonu hər ikisində açır');
   });
 
   await t('bağlama', async () => {

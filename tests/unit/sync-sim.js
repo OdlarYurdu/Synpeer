@@ -2,6 +2,7 @@
 // saxta saat — dəqiqələrlə film bir neçə millisaniyəyə yoxlanılır. Electron lazım deyil.
 'use strict';
 const vm = require('vm'), fs = require('fs');
+const { cleanTarget, cleanState, cleanAct } = require('../../main/watch-clean'); // mesajlar main-in əsl süzgəcindən keçir
 const R = process.env.SYNC_ROOT || require('path').join(__dirname, '../../') ;
 const src = (f) => fs.readFileSync(R + f, 'utf8');
 let T = 0, seq = 0, q = [];
@@ -21,54 +22,57 @@ function mkVideo(o) { // o: {d, loadMs, seekMs}
     set currentTime(x) { base = Math.max(0, Math.min(x, o.d)); bt = T; seeking = true; if (sk) sk.dead = true; at(0, () => fire('seeking')); sk = at(o.seekMs, () => { bt = T; seeking = false; }); },
     get paused() { return paused; }, get seeking() { return seeking; }, get readyState() { return rs; }, get duration() { return rs ? o.d : NaN; },
     get ended() { return v.currentTime >= o.d; }, get playbackRate() { return rate; }, set playbackRate(r) { base = v.currentTime; bt = T; rate = r; },
-    volume: 1, buffered: { get length() { return rs >= 3 ? 1 : 0; }, start: () => 0, end: () => o.d },
+    volume: 1, isConnected: true, buffered: { get length() { return rs >= 3 ? 1 : 0; }, start: () => 0, end: () => o.buf ?? o.d },
     play() { if (paused) { base = v.currentTime; paused = false; bt = T; at(0, () => fire('play')); } return Promise.resolve(); },
     pause() { if (!paused) { base = v.currentTime; paused = true; at(0, () => fire('pause')); } },
     getBoundingClientRect: () => ({ width: 100, height: 100 }),
-    addEventListener: (e, f) => (L[e] ||= []).push(f), removeEventListener() {},
+    addEventListener: (e, f) => (L[e] ||= []).push(f), removeEventListener: (e, f) => { L[e] = (L[e] || []).filter((x) => x !== f); },
     setD(d) { base = 0; bt = T; o.d = d; },
+    setBuf(x) { o.buf = x; }, // yalnız bu saniyəyə qədər yüklənib
+    setRs(x) { base = v.currentTime; bt = T; rs = x; }, // bufer bitdi / doldu
   };
   const fire = (e) => (L[e] || []).forEach((f) => f());
   at(o.loadMs, () => { rs = 4; bt = T; });
   return v;
 }
-function side(name, off, films, prefOpen) {
-  const cb = {}; const me = { name, link: null, log: [], view: null };
+function side(name, off, films) {
+  const cb = {}; const me = { name, link: null, log: [], view: null, films, muted: false, media: null };
   let key = 0;
   const nav = (url, user = false) => {
     const pg = { url, key: 'k' + (++key), video: null, on: {}, active: false, found: false };
-    me.view = pg;
+    me.view = pg; me.muted = true;
     at(100, () => {
       if (me.view !== pg) return;
       cb.nav({ url, user });
-      const film = films[url.replace(/[?&]t=.*/, '')];
+      const film = me.films[url.replace(/[?&]t=.*/, '')];
       if (!film) return;
       pg.video = mkVideo({ seekMs: 60, loadMs: 300, ...film });
-      const ctx = { console, module: undefined, performance: { now: () => T + pg.key.length * 1000 }, navigator: { userActivation: { get isActive() { return pg.active; } } },
-        document: { querySelector: () => (pg.ad ? {} : null), querySelectorAll: () => [pg.video] }, ...timers(),
-        require: () => ({ ipcRenderer: { on: (c, f) => { pg.on[c] = f; }, send: (c, x) => at(1, () => { if (me.view !== pg) return; if (c === 'sync-pong') pg.pong?.(x); if (c === 'sync-side') cb.side(x); if (c === 'sync-act') { me.log.push(['act', T, x]); cb.act(x); } }) } }) };
+      const ctx = { console, module: undefined, performance: { now: () => T + Number(pg.key.slice(1)) * 1000 }, navigator: { userActivation: { get isActive() { return pg.active; } } },
+        document: { querySelector: () => (pg.ad ? {} : null), querySelectorAll: () => (pg.videos || [pg.video]).filter(Boolean) }, ...timers(),
+        require: () => ({ ipcRenderer: { on: (c, f) => { pg.on[c] = f; }, send: (c, x) => at(1, () => { if (me.view !== pg) return; if (c === 'sync-pong') pg.pong?.(x); if (c === 'sync-side') cb.side(cleanState(x)); if (c === 'sync-act') { me.log.push(['act', T, x]); cb.act(cleanAct(x)); } }) } }) };
       pg.timers = ctx; vm.createContext(ctx); vm.runInContext(src('film-sync.js'), ctx);
-      const poll = () => { if (me.view !== pg) return; pg.found = pg.video.readyState > 0; cb.media({ ok: pg.found, d: pg.found ? pg.video.duration : null }); at(1000, poll); };
+      const poll = () => { if (me.view !== pg || !pg.video) return; pg.found = pg.video.readyState > 0; cb.media({ ok: pg.found, d: pg.found ? pg.video.duration : null }); at(1000, poll); };
       at(400, poll);
     });
   };
   const watch = {
     open: async (url) => { me.log.push(['open', Math.round(T), url]); const had = !!me.view; me.view ||= { url: '' }; at(had ? 1 : 50, () => { if (me.view) nav(url); }); return had ? 'open' : 'attach'; },
     ping: async () => { const pg = me.view; if (!pg?.found) return null; return new Promise((res) => { at(1000, () => res(null)); pg.pong = (r) => res({ key: pg.key, now: r.now }); at(1, () => pg.on['sync-ping'](null, 1)); }); },
-    set: async (k, t) => { const pg = me.view; if (pg?.key !== k) return false; at(1, () => pg.on['sync-set'](null, t)); return true; },
-    onSide: (f) => { cb.side = f; }, onAct: (f) => { cb.act = f; }, onNav: (f) => { cb.nav = f; }, onInput() {}, onClosed: (f) => { cb.closed = f; },
+    set: async (k, x, free) => { const t = cleanTarget(x); const pg = me.view; if (pg?.key !== k) return false; if (t || free) me.muted = false; at(1, () => pg.on['sync-set'](null, t)); return true; },
+    onSide: (f) => { cb.side = f; }, onAct: (f) => { cb.act = f; }, onNav: (f) => { cb.nav = f; }, onInput() {}, onClosed: (f) => { cb.closed = f; }, onBlocked() {}, onEsc() {},
   };
-  const els = {}; const el = new Proxy({}, { get: (_, k) => (els[k] ||= { classList: { s: new Set(['hidden']), contains(x) { return this.s.has(x); }, add(x) { this.s.add(x); }, remove(x) { this.s.delete(x); }, toggle() {} }, replaceChildren() {}, volume: 1, textContent: '' }) });
+  const els = {}; const el = new Proxy({}, { get: (_, k) => (els[k] ||= { classList: { s: new Set(['hidden']), contains(x) { return this.s.has(x); }, add(x) { this.s.add(x); }, remove(x) { this.s.delete(x); }, toggle(x, on) { if (on) this.s.add(x); else this.s.delete(x); } }, replaceChildren() {}, volume: 1, textContent: '' }) });
   const S = { role: name === 'HOST' ? 'host' : 'guest', admitted: false, peerName: name === 'HOST' ? 'Guest' : 'Host', screenStream: null, remoteScreen: null };
-  const ctx = { console, URL, Set, Map, S, el, window: { desktop: { watch, film: { nav: async (a) => { if (a === 'close' && me.view) { me.view = null; at(1, () => cb.closed()); } } } } }, document: { createElement: () => ({ setAttribute() {} }) },
-    performance: { now: () => T + off }, Date: { now: () => T }, ...timers(), render() {}, dEvent() {}, setMedia() {}, wake() {}, osd() {}, cmdLabel: () => '', stopShare() {},
+  const ctx = { console, URL, Set, Map, S, el, window: { desktop: { watch, film: { nav: async (a) => { if (a === 'close' && me.view) { me.view = null; at(1, () => cb.closed()); } } } } }, fmtTime: (x) => String(Math.round(x)), document: { createElement: () => ({ setAttribute() {} }) },
+    performance: { now: () => T + off }, Date: { now: () => T }, ...timers(), render() {}, dEvent() {}, setMedia: (m) => { me.media = m; }, wake() {}, osd() {}, cmdLabel: () => '', stopShare() {},
     sys: (m) => me.log.push(['sys', Math.round(T), m]), showModal: (m) => m.classList.remove('hidden'), hideModal: (m) => m.classList.add('hidden'),
-    hostOf: (u) => new URL(u).hostname, send: (m) => { const p = me.link; if (!p || !S.admitted) return; const m2 = JSON.parse(JSON.stringify(m)); if (!m.type.match(/ping|pong|side|info/)) me.log.push(['tx', Math.round(T), m.type, m.T ? `v${m.T.v} ${m.T.hold} play=${m.T.play} pos=${m.T.pos.toFixed(1)}` : m.url || m.a || '']); at(75, () => { if (me.link === p && !me.dead && p.S.admitted) p.x('onSyncMsg')(m2); }); } };
+    hostOf: (u) => new URL(u).hostname, send: (m) => { const p = me.link; if (!p || !S.admitted || me.lose?.(m)) return; const m2 = JSON.parse(JSON.stringify(m)); if (!m.type.match(/ping|pong|side|info/)) me.log.push(['tx', Math.round(T), m.type, m.T ? `v${m.T.v} ${m.T.hold} play=${m.T.play} pos=${m.T.pos.toFixed(1)}` : m.url || m.a || '']); at(75, () => { if (me.link === p && !me.dead && p.S.admitted) p.x('onSyncMsg')(m2); }); } };
   vm.createContext(ctx); vm.runInContext(src('src/lib/sync-lib.js'), ctx); vm.runInContext(src('src/js/sync.js'), ctx);
   cb.media = (st) => ctx.pickVideo(st);
   me.x = (c) => vm.runInContext(c, ctx); me.S = S; me.els = els; me.el = el; me.nav = nav;
   me.st = () => { const Y = me.x('Y'), v = me.view?.video; return `${name}: on=${Y.on} T=${Y.T ? `v${Y.T.v} hold=${Y.T.hold} play=${Y.T.play} pos=${Y.T.pos.toFixed(1)}` : null} match=${Y.match} peerOut=${Y.peerOut} | video ${v ? `t=${v.currentTime.toFixed(2)} ${v.paused ? 'PAUSED' : 'playing'}` : 'none'} page=${me.view?.url} | "${me.x('syncText()')}"`; };
-  me.navInPage = (url) => cb.nav({ url, user: true, inPage: true });
+  me.navInPage = (url, user = true) => cb.nav({ url, user, inPage: true });
+  me.skipShown = () => !els.fbSkip.classList.contains('hidden');
   me.moving = async () => { const a = me.view?.video?.currentTime; await run(2000); const b = me.view?.video?.currentTime; return b - a > 1; };
   return me;
 }

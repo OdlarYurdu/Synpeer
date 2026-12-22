@@ -144,7 +144,7 @@ function onData(d) {
       S.peerAv = cleanAv(d.av);
       S.remoteVideoOn = !!d.video;
       S.remoteMicOn = d.mic !== false;
-      if (typeof d.token === 'string' && /^[a-f0-9]{32}$/.test(d.token)) setToken(d.token);
+      if (typeof d.token === 'string' && /^[a-f0-9]{32}$/.test(d.token)) { if (d.token !== getToken()) syncNewPeer(); setToken(d.token); }
       updatePeerLabels();
       onPartnerJoined();
       send({ type: 'ready' });
@@ -229,8 +229,8 @@ function onData(d) {
       if (!S.remoteScreen) return;
       setMedia({ ok: !!d.ok, t: Number(d.t), d: Number(d.d), paused: !!d.p });
       break;
-    case 'heal': // paylaşan tərəfdə video avtomatik bərpa olunur
-      if (!S.remoteScreen || !['reload', 'ok', 'fail'].includes(d.p)) return;
+    case 'heal': // paylaşan tərəfdə (birgə izləyəndə — partnyorda) video avtomatik bərpa olunur
+      if (!(S.remoteScreen || syncOn()) || !['reload', 'ok', 'fail'].includes(d.p)) return;
       sys(d.p === 'reload' ? `🔄 Video ilişdi (${S.peerName} tərəfdə) — avtomatik yenilənir…`
         : d.p === 'ok' ? '✅ Video bərpa olundu' : `⚠️ Video yenə də ilişir (${S.peerName} tərəfdə)`, d.p === 'fail' ? 'warn' : '');
       break;
@@ -282,7 +282,7 @@ function askAdmit() {
 }
 el.admitYes.onclick = () => {
   hideModal(el.admit);
-  if (S.pendingAdmit && S.conn?.open) admit();
+  if (S.pendingAdmit && S.conn?.open) { syncNewPeer(); admit(); }
   S.pendingAdmit = false;
 };
 el.admitNo.onclick = () => {

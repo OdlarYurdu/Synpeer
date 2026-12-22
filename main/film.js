@@ -86,6 +86,15 @@ function applyZoom() {
   if (Math.abs((wc.getZoomFactor() || 1) - z) > 0.005) wc.setZoomFactor(z);
 }
 
+// Birgə izləmədə pleyerin tam ekran düyməsi / F / iki klik (film-sync.js xəbər verir): tətbiqin öz tam ekranı açılır və ya
+// bağlanır. Tam ekran istifadəçi hərəkəti tələb edir: o, saytda olub, tətbiqin səhifəsində yox — ona görə main icra edir
+let viewFsAt = 0;
+function viewFullscreen() {
+  if (!winAlive() || !filmAlive() || !S.filmView || Date.now() - viewFsAt < 700) return;
+  viewFsAt = Date.now();
+  S.win.webContents.executeJavaScript('toggleFullscreen()', true).catch(() => {});
+}
+
 function setupFilmSession() {
   const fs = session.fromPartition(FILM_PARTITION);
   // "Electron" yazısı olan user-agent bəzi saytlarda bloklanır — orada adi Chrome kimi görünürük.
@@ -104,8 +113,10 @@ function setupFilmSession() {
     if (login) for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
     cb({ requestHeaders: h });
   });
-  // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız tam ekran
+  // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız Kino pəncərəsində tam ekran
   // Birbaşa görünüşdə saytın "tam ekran"ı kameraları və düymələri örtərdi — orada pleyer onsuz da bütün sahəni tutur
+  // (saytın tam ekran istəyini film-sync.js bura çatmamış tutur: rədd edilmiş istək Chromium-da açıq qalır və ondan sonra
+  // nə sayt, nə də tətbiq tam ekrana keçə bilir)
   fs.setPermissionRequestHandler((wc, permission, cb, d) => cb((permission === 'fullscreen' && !S.filmView) || takeHold(wc, permission, d)));
   fs.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
   fs.registerPreloadScript({ type: 'frame', filePath: FILM_SYNC }); // əmr gəlməyincə heç nə etmir
@@ -412,6 +423,7 @@ async function open(url, hd) {
   const view = S.filmView && S.film;
   await adblock.whenReady(5000); // ilk açılışda filtrlər hələ yüklənirsə, qısa gözlə
   if (view && S.film !== view) return; // gözləyərkən görünüş bağlanıb: gizli pəncərə açılmasın
+  S.filmFrom = url;
   ensureFilm().webContents.loadURL(url).catch(() => {}); // yükləmə xətası (məs. offline) — state ilə görünür
   sendFilmState();
 }
@@ -439,4 +451,4 @@ function diagInfo() {
   return { size: S.film.getContentSize(), viewport: filmVP, drawn, fullscreen: filmFS, zoom: S.film.webContents.getZoomFactor(), scale, q: filmQ, view: S.filmView, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
 }
 
-module.exports = { FILM_PARTITION, sitePrefs, adopt, hold, takeHold, holdSize, firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };
+module.exports = { FILM_PARTITION, sitePrefs, adopt, hold, takeHold, holdSize, firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, viewFullscreen, setAdblock, forwardInput, toInputEvent, diagInfo };

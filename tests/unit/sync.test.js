@@ -120,3 +120,24 @@ test('partnyordan gələn məlumat təmizlənir', () => {
   assert.strictEqual(L.cleanSide({ v: 'x' }), null);
   assert.deepStrictEqual(L.cleanSide({ v: 1, t: -5, d: Infinity, rs: 'x', ad: 1, e: 'y' }), { v: 1, t: 0, d: 0, rs: 0, ahead: 0, ad: false, busy: false, e: null });
 });
+
+test('ictimai ünvan: IP, kompüterin özü və ev şəbəkəsinin adları yox', () => {
+  for (const u of ['https://film.example/a', 'http://xn--e1afmkfd.xn--p1ai/', 'https://a.b.co.uk/']) assert.ok(L.publicUrl(u), u);
+  for (const u of ['http://localhost/', 'http://127.0.0.1/', 'http://0x7f.1/', 'http://2130706433/', 'http://[::1]/', 'http://192.168.0.1/', 'http://nas/', 'http://tv.local/', 'http://r.lan/', 'http://x.localdomain/', 'http://fritz.box/', 'http://a.fritz.box/', 'http://x.home.arpa/', 'http://a.internal/', 'pis']) assert.ok(!L.publicUrl(u), u);
+});
+test('partnyordan gələn xətt: yalnız düzgün tiplər; naməlum uzunluq 0 sayılır', () => {
+  const good = { v: 3, url: 'https://film.example/a', d: 100, play: true, hold: null, pos: 5, at: 1 };
+  assert.deepStrictEqual(L.cleanLine({ ...good, evil: 1 }), good);
+  for (const bad of [{ pos: '5' }, { pos: -1 }, { pos: 1e9 }, { pos: null }, { at: '1' }, { v: 1.5 }, { hold: 'x' }, { url: 'file:///etc' }]) assert.strictEqual(L.cleanLine({ ...good, ...bad }), null, JSON.stringify(bad));
+  for (const d of ['100', -1, NaN, null, 1e9]) assert.strictEqual(L.cleanLine({ ...good, d }).d, 0);
+  assert.strictEqual(L.cleanLine({ ...good, play: 'true' }).play, false);
+});
+test('hazırlıq: qısa nüsxədə son kadr da "göstərilən yer"dir; xəttə çatan tərəf tanınır', () => {
+  const T = { v: 1, url: 'u', d: 100, play: true, hold: 'seek', pos: 99, at: 0 };
+  const s = { v: 1, t: 95.9, d: 96, rs: 4, ahead: 0.1, ad: false, busy: false, at: 0 };
+  assert.ok(L.ready(s, T, 0));
+  assert.ok(!L.ready({ ...s, d: 100 }, T, 0));
+  const R = { ...T, hold: null, pos: 50 }, c = { ...s, t: 60.5, at: 10000 };
+  assert.ok(L.caught(c, R, 10000));
+  for (const bad of [{ t: 58 }, { rs: 2 }, { ad: true }, { v: 0 }, { busy: true }, { at: 1000 }]) assert.ok(!L.caught({ ...c, ...bad }, R, 10000), JSON.stringify(bad));
+});

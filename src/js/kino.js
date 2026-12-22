@@ -21,7 +21,7 @@ async function startFilm(raw) {
     await window.desktop.film.open(url, filmHD);
     hideModal(el.picker);
     // Tutma alınmadısa gizli Kino pəncərəsi səslə oynamağa davam etməsin (onu bağlamağa düymə də olmazdı)
-    if (!(await captureDisplay(true, true, true)) && !S.filmShare) await window.desktop.film.nav('close');
+    if (!(await captureDisplay(true, true, true)) && !S.filmShare && !syncOn()) await window.desktop.film.nav('close');
   } catch (e) {
     sys('Kino brauzeri açılmadı: ' + e.message, 'warn');
   } finally {
@@ -81,8 +81,10 @@ el.fbStar.onclick = () => {
   sys(on ? `⭐ Əlfəcinlərə əlavə edildi: ${S.film.title || hostOf(S.film.url)}` : 'Əlfəcin silindi.');
 };
 const filmNav = (a) => window.desktop.film.nav(a).catch(() => {});
-el.fbBack.onclick = () => filmNav('back');
-el.fbFwd.onclick = () => filmNav('forward');
+// Birgə izləmədə bu da istifadəçinin seçimidir (klik saytda olmadığı üçün main bunu görmür)
+const userNav = (a) => { if (syncOn()) Y.user = true; filmNav(a); };
+el.fbBack.onclick = () => userNav('back');
+el.fbFwd.onclick = () => userNav('forward');
 el.fbReload.onclick = () => filmNav(S.film.loading ? 'stop' : 'reload');
 el.fbShow.onclick = () => filmNav(S.film.visible ? 'hide' : 'show');
 el.fbClose.onclick = () => (syncOn() ? syncClose() : stopShare());
@@ -97,8 +99,7 @@ el.fbShield.onclick = async () => {
 el.fbForm.onsubmit = (e) => {
   e.preventDefault();
   const url = normalizeUrl(el.fbUrl.value);
-  if (syncOn()) { Y.user = true; Y.match = false; }
-  (syncOn() ? syncView(url) : window.desktop.film.open(url)).catch((err) => sys('Açılmadı: ' + err.message, 'warn'));
+  (syncOn() ? syncGo(url) : window.desktop.film.open(url)).catch((err) => sys('Açılmadı: ' + err.message, 'warn'));
   el.fbUrl.blur();
 };
 

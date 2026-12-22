@@ -231,7 +231,9 @@ function healNotify(info) {
   diag.log('K', 'bərpa:', info);
   toWin('film-heal', info);
 }
-function healReset() { Object.assign(heal, { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null, confirm: null, watchUntil: 0 }); }
+function healReset() { Object.assign(heal, { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null, confirm: null, watchUntil: 0, side: null, dryAt: 0 }); }
+// Birgə izləmədə ilişən video qəsdən dayandırılır (o biri tərəf gözləsin deyə), ona görə bufer pleyerin yanındakı koddan bilinir
+function viewSide(s) { heal.side = { rs: s.rs, ad: s.ad, at: Date.now() }; }
 function healRecover(reason, why = '') {
   if (!filmAlive()) return;
   const wc = S.film.webContents;
@@ -329,6 +331,8 @@ async function healTick(st, askedAt = Date.now()) {
     const { t, play, manual, at } = heal.resume;
     heal.resume = null;
     const before = st.t;
+    // Birgə izləmədə yeri və oynamanı vaxt xətti bərpa edir (bu arada partnyor pauza basmış ola bilər)
+    if (S.filmView) { healDone({ t, before, at, reason: manual ? 'manual' : 'auto' }); return; }
     if (t > 1 && Math.abs(st.t - t) > 1.5) await filmMedia('seekTo', t);
     await filmMedia(play ? 'play' : 'pause');
     heal.movedAt = Date.now();
@@ -351,6 +355,13 @@ async function healTick(st, askedAt = Date.now()) {
   if (st.ad) return; // reklam gedirsə vaxtı yadda saxlamırıq
   if (!st.ended && st.t > 0.5) Object.assign(heal, { url: S.film.webContents.getURL(), t: st.t, d: st.d || 0, playing: !st.paused });
   ytQualityCap();
+  if (S.filmView) {
+    const s = heal.side;
+    const dry = s && now - s.at < 3000 && s.rs < 3 && !s.ad && !st.ended && heal.t > 0.5 && heal.url === S.film.webContents.getURL();
+    if (!dry) heal.dryAt = 0;
+    else if (now - (heal.dryAt ||= now) > HEAL_STALL_MS) { heal.dryAt = 0; healRecover('stall', `${HEAL_STALL_MS / 1000} san bufer boşdur (birgə izləmə)`); }
+    return;
+  }
   if (st.paused || st.ended) return;
   const frozen = now - heal.movedAt;
   if (now < heal.watchUntil && frozen > HEAL_AFTER_STALL_MS) healRecover('stall', `bərpadan sonra ${Math.round(frozen / 1000)} san irəliləmir`);
@@ -409,7 +420,7 @@ async function control(action, value) {
   return st;
 }
 const playerFrame = () => (mediaFrame && !mediaFrame.isDestroyed?.() && mediaFrame.detached !== true ? mediaFrame : null);
-const resetFrame = () => { mediaFrame = null; };
+const resetFrame = () => { mediaFrame = null; lastMediaJson = ''; }; // yeni səhifənin ilk vəziyyəti mütləq göndərilsin
 // Kino-da yeni sənəd açıldı (əsas çərçivə) — gözləyən bərpa artıq yeni səhifəyə tətbiq oluna bilər
 function onNavigated() {
   mediaFrame = null;
@@ -418,4 +429,4 @@ function onNavigated() {
 
 const setDiagOpts = (o) => { diagOpts.signIn = o?.signIn === true; };
 
-module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };
+module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, viewSide, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };

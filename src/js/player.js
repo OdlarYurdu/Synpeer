@@ -15,15 +15,16 @@ const fmtTime = (x) => {
 };
 const mediaLocal = () => S.filmShare && !!S.screenStream;
 const mediaRemote = () => !!S.remoteScreen && !S.screenStream;
+// paused — düymənin göstərdiyi istək; held — vaxt getmir (birgə izləmədə o biri tərəf gözlənilir)
 function setMedia(st) {
   const ok = !!st?.ok && Number.isFinite(st.t);
-  M.st = ok ? { ok, t: st.t, d: Number.isFinite(st.d) && st.d > 0 ? st.d : null, paused: !!st.paused } : null;
+  M.st = ok ? { ok, t: st.t, d: Number.isFinite(st.d) && st.d > 0 ? st.d : null, paused: !!st.paused, held: !!(st.held ?? st.paused) } : null;
   M.at = performance.now();
   renderMedia();
 }
 function mediaNow() {
   if (!M.st) return 0;
-  const t = M.st.paused ? M.st.t : M.st.t + (performance.now() - M.at) / 1000;
+  const t = M.st.held ? M.st.t : M.st.t + (performance.now() - M.at) / 1000;
   return M.st.d ? Math.min(t, M.st.d) : t;
 }
 function mediaVisible() {

@@ -1,0 +1,22 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sayt</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100%;height:80%}a,button{position:fixed;inset:0;width:100%;height:100%;background:#333;color:#fff;border:0}</style></head>
+<body><script>
+// Birgə izləmədə film saytlarının real davranışları: ?m=film | short | stall | blank | popup | home | swap | full
+const m = new URLSearchParams(location.search).get('m') || 'film', me = location.pathname;
+const video = (src, o = {}) => document.body.appendChild(Object.assign(document.createElement('video'), { src, autoplay: true, ...o }));
+const link = (href, o = {}) => document.body.appendChild(Object.assign(document.createElement('a'), { href, textContent: 'film', ...o }));
+if (m === 'film') video('/film.webm');
+if (m === 'short') video('/short.webm', { loop: true });
+if (m === 'stall') video('/film.webm?stall=1');
+if (m === 'blank') link(me + '?m=film', { target: '_blank' });
+if (m === 'popup') link('http://127.0.0.1:' + location.port + me, { target: '_blank' });
+if (m === 'home') link('/__redir?to=' + encodeURIComponent('http://127.0.0.1:' + location.port + me));
+if (m === 'swap') { // dublyaj dəyişir: köhnə video səhifədən çıxarılır, yenisi gec yüklənir
+  window.old = video('/film.webm');
+  window.swap = () => { old.remove(); document.body.appendChild(Object.assign(document.createElement('video'), { src: '/film.webm?slow=5000', autoplay: true })); };
+}
+if (m === 'full') {
+  video('/film.webm');
+  document.body.appendChild(Object.assign(document.createElement('button'), { textContent: 'tam ekran', style: 'opacity:.2', onclick: () => document.documentElement.requestFullscreen().then(() => { window.fs = 'ok'; }, () => { window.fs = 'rədd'; }) }));
+}
+</script></body></html>

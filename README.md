@@ -29,7 +29,7 @@
 ## ✨ Əsas imkanlar
 
 - 🎬 **Kino brauzeri**: film tətbiqin içində açılır, arxa fonda dayanmır, keyfiyyət 1080p-yə, istəsən 60 FPS-ə qədər. Reklam bloklayıcısı da var (🛡️).
-- 👯 **Birgə izləmə (sınaq)**: video hər ikinizin kompüterində ayrıca açılır, yalnız vaxt sinxronlaşır. Keyfiyyət itmir, kompüter az yüklənir. Hər ikinizdə 2.1.4 və ya daha yeni versiya olmalıdır; sayt hesab istəyirsə, hər ikiniz daxil olursunuz.
+- 👯 **Birgə izləmə (sınaq)**: video hər ikinizin kompüterində ayrıca açılır, yalnız vaxt sinxronlaşır. Keyfiyyət itmir, kompüter az yüklənir. Biriniz hazır deyilsə, film gözləyir və səbəbini yazır; istəsən, **Onsuz davam et** basırsan. Hər ikinizdə ən son versiya olsun; sayt hesab istəyirsə, hər ikiniz daxil olursunuz.
 - 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə və ya video donsa, səhifə bir neçə saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
 - 🎚️ **Axıcı görüntü**: kompüter və ya internet çatdırmayanda ölçü özü kiçilir, düzələndə geri qalxır.
 - 🔑 **Google girişi**: Kino brauzerində YouTube hesabına daxil olmaq olar (eksperimental).
@@ -51,7 +51,7 @@
 | `P` / `K` | Kamera ⇄ film / kameraları gizlət |
 | `?` | Bütün qısayollar |
 
-> Filmə klik etmisənsə, düymələr filmə gedir. Qısayollardan istifadə etmək üçün əvvəl kənara klik et.
+> Filmə klik etmisənsə, düymələr filmə gedir. Qısayollardan istifadə etmək üçün əvvəl kənara klik et (Birgə izləmədə `Esc` də olar).
 
 ## 🆘 Problem olanda
 
