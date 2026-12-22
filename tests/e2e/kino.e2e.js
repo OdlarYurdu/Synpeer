@@ -427,7 +427,15 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await win.evaluate((u) => window.desktop.film.open(u), 'https://www.youtube.com:8767/__redir?loop=1');
     await win.waitForFunction(() => window.desktop.diag.get().then((d) => d.lines.some((l) => l.includes('yönləndirmə dövrü kəsildi'))), null, { timeout: 15000, polling: 500 });
     ok(true, 'Sonsuz yönləndirmə dövrü kəsilir');
-    await nav('https://www.youtube.com:8767/player/', 'www.youtube.com'); // növbəti testə pleyer lazımdır
+    // Yönləndirmənin tam ortasında açılan yeni ünvan itmir (növbəti testə də bu pleyer lazımdır)
+    await app.evaluate(({ BrowserWindow }, [redir, player]) => {
+      const wc = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http')).webContents;
+      wc.once('will-redirect', () => { wc.loadURL(player).catch(() => {}); });
+      wc.loadURL(redir).catch(() => {});
+    }, ['https://www.youtube.com:8767/__redir?to=' + encodeURIComponent('https://accounts.google.com:8767/__headers'), 'https://www.youtube.com:8767/player/']);
+    await win.waitForTimeout(1500);
+    const at = await filmEval('location.href');
+    ok(at === 'https://www.youtube.com:8767/player/', `Yönləndirmə gedərkən açılan ünvan qalır: ${at}`);
   });
 
   await t('diaqnostika', async () => {

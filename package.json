@@ -18,7 +18,7 @@
     "dist": "electron-builder --win nsis --x64 --publish never",
     "test": "node tests/run.js",
     "test:unit": "node --test tests/unit/*.test.js",
-    "test:e2e": "node tests/run.js room social reconnect signal security kino"
+    "test:e2e": "node tests/run.js room social reconnect signal security kino watch"
   },
   "devDependencies": {
     "acorn": "8.19.2",
@@ -41,6 +41,7 @@
       "main/**/*",
       "preload.js",
       "film-guard.js",
+      "film-sync.js",
       "src/**/*",
       "build/icon.png",
       "package.json"

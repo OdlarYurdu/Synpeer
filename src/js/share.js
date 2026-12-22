@@ -6,7 +6,8 @@
 // =====================================================================
 function toggleShare() {
   if (!canShare) return;
-  if (S.screenStream) stopShare();
+  if (syncOn()) syncClose();
+  else if (S.screenStream) stopShare();
   else if (isDesktop) openPicker();
   else captureDisplay(true, false);
 }

@@ -9,7 +9,7 @@ const acorn = require('acorn');
 const ROOT = path.resolve(__dirname, '../..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const pkg = JSON.parse(read('package.json'));
-const MAIN_FILES = ['main.js', 'preload.js', 'film-guard.js', ...fs.readdirSync(path.join(ROOT, 'main')).filter((f) => f.endsWith('.js')).map((f) => 'main/' + f)];
+const MAIN_FILES = ['main.js', 'preload.js', 'film-guard.js', 'film-sync.js', ...fs.readdirSync(path.join(ROOT, 'main')).filter((f) => f.endsWith('.js')).map((f) => 'main/' + f)];
 const mainSrc = () => MAIN_FILES.filter((f) => f === 'main.js' || f.startsWith('main/')).map(read).join('\n');
 
 test('bütün JS faylları parse olunur', () => {

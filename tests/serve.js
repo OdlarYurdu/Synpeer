@@ -31,7 +31,8 @@ function serve(dir, port, tls) {
     }
     if (p === '/__redir') { res.writeHead(302, { Location: new URL(req.url, 'http://x').searchParams.get('to') || '/' }); return res.end(); } // testlər: server yönləndirməsi
     if (p.endsWith('/')) p += 'index.html';
-    const f = path.join(root, p);
+    let f = path.join(root, p);
+    if (fs.existsSync(path.join(f, 'index.html'))) f = path.join(f, 'index.html'); // /watch → watch/index.html
     if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
     const size = fs.statSync(f).size;
     const type = TYPES[path.extname(f)] || 'application/octet-stream';

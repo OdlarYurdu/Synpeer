@@ -16,6 +16,8 @@ async function startFilm(raw) {
   store.set('wp-film-url', url);
   el.filmForm.classList.add('busy');
   try {
+    if (canSync && el.watchCheck.checked) { hideModal(el.picker); await startWatch(url); return; }
+    if (syncOn()) syncClose();
     await window.desktop.film.open(url, filmHD);
     hideModal(el.picker);
     // Tutma alınmadısa gizli Kino pəncərəsi səslə oynamağa davam etməsin (onu bağlamağa düymə də olmazdı)
@@ -26,6 +28,11 @@ async function startFilm(raw) {
     el.filmForm.classList.remove('busy');
   }
 }
+const watchLabel = () => { el.filmGo.textContent = el.watchCheck.checked ? 'Aç və birgə izlə' : 'Aç və paylaş'; };
+el.watchCheck.checked = store.get('wp-watch') === '1';
+el.watchCheck.onchange = () => { store.set('wp-watch', el.watchCheck.checked ? '1' : '0'); watchLabel(); };
+el.watchOpt.classList.toggle('hidden', !window.desktop?.watch);
+if (window.desktop?.watch) watchLabel();
 el.filmUrl.value = store.get('wp-film-url', '') || '';
 el.filmForm.onsubmit = (e) => { e.preventDefault(); startFilm(el.filmUrl.value); };
 
@@ -39,9 +46,12 @@ if (hasFilm) {
 }
 
 function renderFilmBar() {
-  const on = filmCtl();
+  const view = syncOn();
+  const on = filmCtl() || view;
+  el.fbShow.classList.toggle('hidden', view);
+  el.fbSync.classList.toggle('hidden', !view);
   el.filmBar.classList.toggle('hidden', !on);
-  el.stage.classList.toggle('film-ctl', on);
+  el.stage.classList.toggle('film-ctl', on && !view);
   if (!on) { setFilmKeys(false); return; }
   el.fbBack.disabled = !S.film.back;
   el.fbFwd.disabled = !S.film.forward;
@@ -75,7 +85,7 @@ el.fbBack.onclick = () => filmNav('back');
 el.fbFwd.onclick = () => filmNav('forward');
 el.fbReload.onclick = () => filmNav(S.film.loading ? 'stop' : 'reload');
 el.fbShow.onclick = () => filmNav(S.film.visible ? 'hide' : 'show');
-el.fbClose.onclick = () => stopShare();
+el.fbClose.onclick = () => (syncOn() ? syncClose() : stopShare());
 el.fbShield.onclick = async () => {
   const on = S.film.adblock?.enabled === false;
   try {
@@ -86,7 +96,9 @@ el.fbShield.onclick = async () => {
 };
 el.fbForm.onsubmit = (e) => {
   e.preventDefault();
-  window.desktop.film.open(normalizeUrl(el.fbUrl.value)).catch((err) => sys('Açılmadı: ' + err.message, 'warn'));
+  const url = normalizeUrl(el.fbUrl.value);
+  if (syncOn()) { Y.user = true; Y.match = false; }
+  (syncOn() ? syncView(url) : window.desktop.film.open(url)).catch((err) => sys('Açılmadı: ' + err.message, 'warn'));
   el.fbUrl.blur();
 };
 

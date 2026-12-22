@@ -169,6 +169,8 @@
       <div id="stage" class="stage">
         <canvas id="ambient" class="ambient hidden" width="32" height="18" aria-hidden="true"></canvas>
         <video id="stageVideo" autoplay playsinline muted></video>
+        <!-- Birgə izləmə: sayt birbaşa burada açılır (webview) -->
+        <div id="watchView" class="watch-view hidden"></div>
         <!-- Səs videodan ayrı oynayır: kamera ilə film yer dəyişəndə səs kəsilmir -->
         <audio id="filmAudio" autoplay></audio>
         <audio id="voiceAudio" autoplay></audio>
@@ -187,6 +189,7 @@
             <svg class="i"><use href="#i-globe"/></svg>
             <input id="fbUrl" spellcheck="false" aria-label="Ünvan və ya axtarış" />
           </form>
+          <span id="fbSync" class="fb-sync hidden" title="Birgə izləmə: iki ekran arasındakı vaxt fərqi"></span>
           <button id="fbStar" class="icon-btn ghost star" type="button" title="Əlfəcinlərə əlavə et" aria-label="Əlfəcin"><svg class="i"><use href="#i-star"/></svg></button>
           <span id="filmHint" class="fb-kbd hidden" title="Klaviatura filmdədir — çıxmaq üçün kənara klik et">⌨️ Filmdə</span>
           <button id="fbShield" class="icon-btn ghost shield" type="button" aria-label="Reklam bloklayıcı"><svg class="i"><use href="#i-shield"/></svg><span id="fbShieldCount" class="shield-count hidden"></span></button>
@@ -391,8 +394,9 @@
           partnyora yalnız filmin səsi gedir. Filmi səhnənin üzərindən klikləyib idarə edirsən.</p>
         <form id="filmForm" class="film-form" autocomplete="off">
           <input id="filmUrl" placeholder="Sayt ünvanı və ya axtarış — məs. youtube.com" spellcheck="false" />
-          <button class="btn primary" type="submit">Aç və paylaş</button>
+          <button id="filmGo" class="btn primary" type="submit">Aç və paylaş</button>
         </form>
+        <label class="switch hidden" id="watchOpt"><input id="watchCheck" type="checkbox" /><i></i><span>Birgə izləmə (sınaq) <small>video hər ikinizdə ayrıca açılır, yalnız vaxt sinxronlaşır: keyfiyyət itmir, kompüter az yüklənir. Sayt hesab istəyirsə, hər ikiniz daxil olmalısınız</small></span></label>
         <div class="film-lib">
           <div class="fl-title"><svg class="i"><use href="#i-star"/></svg>Əlfəcinlər <small>— filmdə ⭐ ilə əlavə et</small></div>
           <div id="bmList" class="bm-grid"></div>
@@ -408,6 +412,18 @@
         <label class="switch" id="fpsOpt"><input id="fpsCheck" type="checkbox" /><i></i><span>60 FPS <small>oyun və ekran üçün; Kino-da yalnız video özü 60 FPS olanda işləyir</small></span></label>
         <label class="switch" id="audioOpt"><input id="audioCheck" type="checkbox" checked /><i></i><span>Sistem səsini də paylaş (filmin səsi)</span></label>
         <p class="hint" id="pickerHint"></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="watchAsk" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="watchAskTitle">
+    <div class="modal-card narrow">
+      <h2 id="watchAskTitle">Birgə izləmə</h2>
+      <p id="watchAskText"></p>
+      <p class="hint">Sayt sənin kompüterində, sənin internetinlə açılacaq.</p>
+      <div class="modal-actions">
+        <button id="watchNo" class="btn" type="button">Yox</button>
+        <button id="watchYes" class="btn primary" type="button">Aç</button>
       </div>
     </div>
   </div>
@@ -490,6 +506,7 @@
   <!-- Renderer: ardıcıllıq vacibdir (bax src/js/core.js) -->
   <script src="lib/diag-lib.js"></script>
   <script src="lib/quality-lib.js"></script>
+  <script src="lib/sync-lib.js"></script>
   <script src="js/core.js"></script>
   <script src="js/look.js"></script>
   <script src="js/local-media.js"></script>
@@ -501,6 +518,7 @@
   <script src="js/share.js"></script>
   <script src="js/kino.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/sync.js"></script>
   <script src="js/devices.js"></script>
   <script src="js/stats.js"></script>
   <script src="js/diag-media.js"></script>

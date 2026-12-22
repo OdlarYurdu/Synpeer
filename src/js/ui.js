@@ -8,23 +8,25 @@ function render() {
   if (!S.inRoom) return;
   const screen = S.remoteScreen || S.screenStream || null;
   if (!screen) S.pinCam = S.peerPinned = false;
+  const view = syncOn(); // Birgə izləmə: film <webview>-dadır, paylaşım yoxdur
+  el.watchView.classList.toggle('hidden', !view);
   const camLive = S.admitted && !!S.remoteCam && S.remoteVideoOn;
   const pinned = !!screen && S.pinCam;
   // Böyük ekran: film (və ya yer dəyişəndə partnyorun kamerası); heç nə paylaşılmırsa — partnyorun kamerası (Meet kimi)
-  const big = screen && !pinned ? screen : camLive ? S.remoteCam : null;
+  const big = view ? null : screen && !pinned ? screen : camLive ? S.remoteCam : null;
   setSrc(el.stageVideo, big);
-  const camStage = S.admitted && (!screen || pinned);
+  const camStage = S.admitted && !view && (!screen || pinned);
   el.stage.classList.toggle('cam-mode', camStage);
   // Film rejimi: kameralar yuxarı zolaqda, pleyer + düymələr aşağıda bir sırada, film qalan hissəni doldurur
-  el.room.classList.toggle('screen-mode', !!screen && !pinned);
+  el.room.classList.toggle('screen-mode', view || (!!screen && !pinned));
   el.stageAvatar.classList.toggle('hidden', !(camStage && !camLive));
   el.stageLabel.classList.toggle('hidden', !camStage);
   el.stageMicOff.classList.toggle('hidden', S.remoteMicOn);
-  el.placeholder.classList.toggle('hidden', S.admitted || !!screen);
+  el.placeholder.classList.toggle('hidden', S.admitted || !!screen || view);
   renderPlaceholder();
 
   // Kiçik pəncərə: film gedəndə partnyorun kamerası; yer dəyişəndə isə film
-  const tileOn = S.admitted && !!screen;
+  const tileOn = S.admitted && (!!screen || view);
   el.remoteTile.classList.toggle('hidden', !tileOn);
   el.remoteTile.classList.toggle('pinned', pinned);
   setSrc(el.remoteCam, tileOn ? (pinned ? screen : S.remoteCam) : null);
@@ -39,7 +41,7 @@ function render() {
   renderFilmBar();
   renderChatPeer();
   ambientTick();
-  if (!S.remoteScreen && !mediaLocal() && M.st) M.st = null;
+  if (!S.remoteScreen && !mediaLocal() && !view && M.st) M.st = null;
   renderMedia();
   layoutBars();
   tuneCamSender();
@@ -52,11 +54,12 @@ function render() {
   setIcon(el.camBtn, S.camOn ? 'cam' : 'cam-off');
 
   el.shareBtn.disabled = !canShare;
-  el.shareBtn.classList.toggle('active', !!S.screenStream);
-  setIcon(el.shareBtn, S.screenStream ? 'share-off' : 'share');
-  el.shareLabel.textContent = S.screenStream ? 'Dayandır' : 'Ekranı paylaş';
-  el.shareBtn.title = S.screenStream ? 'Paylaşımı dayandır (S)' : 'Ekranı paylaş (S)';
-  if (!screen) document.body.classList.remove('idle');
+  const sharing = !!S.screenStream || view;
+  el.shareBtn.classList.toggle('active', sharing);
+  setIcon(el.shareBtn, sharing ? 'share-off' : 'share');
+  el.shareLabel.textContent = sharing ? 'Dayandır' : 'Ekranı paylaş';
+  el.shareBtn.title = sharing ? 'Paylaşımı dayandır (S)' : 'Ekranı paylaş (S)';
+  if (!screen && !view) document.body.classList.remove('idle');
 }
 
 // Kamera ↔ film yer dəyişməsi (kiçik pəncərəyə klik və ya P)
@@ -164,7 +167,7 @@ function hideModal(m) {
   m.classList.add('hidden');
   if (lastFocus?.isConnected) lastFocus.focus();
 }
-const openModal = () => [el.admit, el.diagConsent, el.picker, el.help, el.diagPanel].find((m) => !m.classList.contains('hidden'));
+const openModal = () => [el.admit, el.diagConsent, el.watchAsk, el.picker, el.help, el.diagPanel].find((m) => !m.classList.contains('hidden'));
 el.helpBtn.onclick = () => showModal(el.help);
 el.helpClose.onclick = () => hideModal(el.help);
 el.help.addEventListener('mousedown', (e) => e.target === el.help && hideModal(el.help));
@@ -260,6 +263,7 @@ function leave() {
   S.leaving = true;
   clearTimeout(S.retryTimer);
   clearTimeout(S.reconnectTimer);
+  syncReset();
   stopShare();
   teardownPeer();
   S.localStream.getTracks().forEach((t) => t.stop());

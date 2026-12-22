@@ -673,6 +673,9 @@ body.idle .media-bar { transform: translate(-50%, 14px); }
 .room.screen-mode .theater { --strip: 98px; --band: 78px; }
 .room.screen-mode.bars-stack .theater { --band: 140px; }
 .room.screen-mode .stage #stageVideo { position: absolute; top: var(--strip); height: calc(100% - var(--strip) - var(--band)); }
+.room.screen-mode .watch-view { position: absolute; left: 0; right: 0; top: var(--strip); height: calc(100% - var(--strip) - var(--band)); }
+.watch-view webview { display: flex; width: 100%; height: 100%; }
+.fb-sync { padding: 0 8px; font-size: 12px; white-space: nowrap; opacity: .85; font-variant-numeric: tabular-nums; }
 .room.screen-mode .stage-label { display: none; }
 
 .room.screen-mode .topbar { right: var(--cams-w, 0px); padding: 8px 12px 0; background: none; }

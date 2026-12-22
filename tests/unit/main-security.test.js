@@ -155,14 +155,52 @@ test('naviqasiya qoruyucusu: tətbiq pəncərəsi kənara getmir, popup-lar bağ
     assert.strictEqual(nav(ev, 'file:///etc/passwd'), true);
     assert.strictEqual(nav(ev, APP_URL), false);
   }
-  let attached = true;
-  h['will-attach-webview']({ preventDefault: () => { attached = false; } });
-  assert.strictEqual(attached, false);
+  // Saytın içindən <webview> qoşula bilməz (tətbiq pəncərəsininki main/watch.js-də yoxlanılır — aşağıda)
+  const attach = (url) => { let ok = true; wc.getURL = () => url; h['will-attach-webview']({ preventDefault: () => { ok = false; } }); return ok; };
+  assert.strictEqual(attach('https://evil.example/'), false);
+  assert.strictEqual(attach(APP_URL), true);
   rec.external.length = 0;
   for (const u of ['javascript:alert(1)', 'file:///C:/x.exe', 'ms-settings:privacy', 'https://github.com/']) {
     assert.deepStrictEqual(openHandler({ url: u }), { action: 'deny' });
   }
   assert.deepStrictEqual(rec.external, ['https://github.com/']); // yalnız http(s) xarici brauzerdə
+});
+
+test('birgə izləmə: <webview> yalnız istənildiyi an və yalnız bizim ayarlarla qoşulur', async () => {
+  const { guardAttach } = require('../../main/watch');
+  const h = {};
+  guardAttach({ webContents: { on: (ev, f) => { h[ev] = f; } } });
+  const attach = (params, prefs = {}) => { let ok = true; h['will-attach-webview']({ preventDefault: () => { ok = false; } }, prefs, params); return ok ? prefs : null; };
+  const good = { partition: 'persist:film', src: 'about:blank' };
+  assert.strictEqual(attach(good), null); // heç kim istəməyib
+  for (const u of ['file:///etc/passwd', 'javascript:alert(1)', 5, null]) await assert.rejects(async () => rec.handle['watch-open'](appEv, u));
+  await assert.rejects(async () => rec.handle['watch-open']({ senderFrame: { url: 'https://evil.example/' } }, 'https://a.example/'));
+  assert.strictEqual(await rec.handle['watch-open'](appEv, 'https://a.example/'), 'attach');
+  assert.strictEqual(attach({ ...good, partition: 'persist:other' }), null);
+  assert.strictEqual(attach({ ...good, src: 'https://a.example/' }), null);
+  const p = attach(good, { preload: 'file:///evil.js', nodeIntegration: true, contextIsolation: false, sandbox: false, webSecurity: false, enableBlinkFeatures: 'X', webviewTag: true });
+  assert.ok(p.sandbox && p.contextIsolation && p.webSecurity && !p.nodeIntegration && !p.webviewTag && !p.enableBlinkFeatures);
+  assert.match(p.preload, /film-guard\.js$/);
+  // Əmrlər: səhv tipli dəyər rədd edilir
+  for (const x of [{}, { v: 1, play: 'x', pos: 0, at: 0, d: 0, vol: 1 }, { v: 1, play: true, pos: NaN, at: 0, d: 0, vol: 1 }]) await assert.rejects(async () => rec.handle['watch-set'](appEv, 'k', x));
+});
+
+test('birgə izləmə: görünüş filtrlər yüklənərkən bağlansa, gizli Kino pəncərəsi açılmır', async () => {
+  const { EventEmitter } = require('events');
+  const { S } = require('../../main/state');
+  const adblock = require('../../main/adblock');
+  const real = adblock.whenReady, was = S.film, wasView = S.filmView;
+  let go;
+  adblock.whenReady = () => new Promise((r) => { go = r; });
+  const view = { webContents: new EventEmitter(), isDestroyed: () => false, isVisible: () => true, getContentSize: () => [1, 1] };
+  S.film = view; S.filmView = true;
+  try {
+    const p = film.open('https://a.example/film');
+    S.film = null; S.filmView = false; // istifadəçi bağladı
+    go();
+    await p;
+    assert.strictEqual(S.film, null);
+  } finally { adblock.whenReady = real; S.film = was; S.filmView = wasView; }
 });
 
 test('Kino-ya ötürülən giriş hadisələri təmizlənir', () => {

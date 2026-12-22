@@ -408,6 +408,7 @@ async function control(action, value) {
   }
   return st;
 }
+const playerFrame = () => (mediaFrame && !mediaFrame.isDestroyed?.() && mediaFrame.detached !== true ? mediaFrame : null);
 const resetFrame = () => { mediaFrame = null; };
 // Kino-da yeni sənəd açıldı (əsas çərçivə) — gözləyən bərpa artıq yeni səhifəyə tətbiq oluna bilər
 function onNavigated() {
@@ -417,4 +418,4 @@ function onNavigated() {
 
 const setDiagOpts = (o) => { diagOpts.signIn = o?.signIn === true; };
 
-module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };
+module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };

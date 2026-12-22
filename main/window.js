@@ -4,6 +4,7 @@ const { app, BrowserWindow } = require('electron');
 const { INDEX_PATH, PRELOAD, ICON } = require('./paths');
 const { S, filmAlive } = require('./state');
 const perfmon = require('./perfmon');
+const { guardAttach } = require('./watch');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -21,6 +22,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      webviewTag: true, // Birgə izləmə; hər qoşulma main/watch.js-də yoxlanılır
       devTools: !app.isPackaged, // quraşdırılmış versiyada DevTools bağlıdır
       backgroundThrottling: false, // fonda olanda da yayım dayanmasın
     },
@@ -28,6 +30,7 @@ function createWindow() {
   S.win = win;
   win.setMenuBarVisibility(false);
   perfmon.attachWindow(win, 'app');
+  guardAttach(win);
   win.loadFile(INDEX_PATH);
   win.on('closed', () => {
     S.win = null;

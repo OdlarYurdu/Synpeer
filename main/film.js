@@ -5,7 +5,7 @@ const adblock = require('./adblock');
 const diag = require('./diag');
 const media = require('./media');
 const perfmon = require('./perfmon');
-const { FILM_GUARD, ICON } = require('./paths');
+const { FILM_GUARD, FILM_SYNC, ICON } = require('./paths');
 const { S, filmAlive, winAlive, toWin } = require('./state');
 
 const FILM_PARTITION = 'persist:film'; // ayrıca sessiya (cookie-lər tətbiqdən ayrı saxlanılır)
@@ -51,7 +51,7 @@ function holdSize(q = filmQ, scale = minScale()) {
 const HOLD_TTL_MS = 10000;
 let holdAsked = 0;
 function hold(requester) {
-  const size = filmAlive() && holdSize();
+  const size = filmAlive() && !S.filmView && holdSize();
   if (!size) return null;
   const id = S.film.webContents.getMediaSourceId(requester);
   holdAsked = Date.now();
@@ -65,7 +65,7 @@ function takeHold(wc, permission, d) {
   return fresh;
 }
 function fitFilm() {
-  if (!filmAlive()) return;
+  if (!filmAlive() || S.filmView) return;
   const { width, height } = filmFitSize();
   const [cw, ch] = S.film.getContentSize();
   if (cw !== width || ch !== height) S.film.setContentSize(width, height);
@@ -75,6 +75,8 @@ function fitFilm() {
 function applyZoom() {
   if (!filmAlive()) return;
   const wc = S.film.webContents;
+  // Birbaşa görünüşdə adi ölçü: zoom sayta bağlıdır, gizli Kino-dan qalan kiçik zoom burada da tətbiq olunardı
+  if (S.filmView) { if (Math.abs((wc.getZoomFactor() || 1) - 1) > 0.005) wc.setZoomFactor(1); return; }
   let z = filmZoom();
   // Sayt öz "tam ekran"ındadırsa Chromium səhifəni ekran ölçüsünə açır (pəncərədən böyük): zoom faktiki enə görə
   // seçilir ki, sayt yenə 1600/1920 enində düzülsün, düymələri kiçilməsin. Ayrıca pəncərədə də: tutucu səhifəni kiçik açır
@@ -103,8 +105,10 @@ function setupFilmSession() {
     cb({ requestHeaders: h });
   });
   // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız tam ekran
-  fs.setPermissionRequestHandler((wc, permission, cb, d) => cb(permission === 'fullscreen' || takeHold(wc, permission, d)));
+  // Birbaşa görünüşdə saytın "tam ekran"ı kameraları və düymələri örtərdi — orada pleyer onsuz da bütün sahəni tutur
+  fs.setPermissionRequestHandler((wc, permission, cb, d) => cb((permission === 'fullscreen' && !S.filmView) || takeHold(wc, permission, d)));
   fs.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
+  fs.registerPreloadScript({ type: 'frame', filePath: FILM_SYNC }); // əmr gəlməyincə heç nə etmir
   fs.setDisplayMediaRequestHandler((_req, cb) => cb({}));
   fs.on('will-download', (ev) => ev.preventDefault()); // fayl yükləmələri bloklanır
   // Reklam bloklayıcı (uBlock Origin filtrləri) — siyahılar arxa fonda yüklənir
@@ -125,7 +129,8 @@ function filmState() {
     back: wc.navigationHistory.canGoBack(),
     forward: wc.navigationHistory.canGoForward(),
     loading: wc.isLoading(),
-    visible: S.film.isVisible() && !filmParked,
+    visible: !S.filmView && S.film.isVisible() && !filmParked,
+    view: S.filmView,
     adblock: adblock.state(),
   };
 }
@@ -138,7 +143,7 @@ function sendFilmState() {
 let filmParked = false;
 let filmBounds = null;
 function parkFilm() {
-  if (!filmAlive() || !S.film.isVisible() || filmParked) return;
+  if (!filmAlive() || S.filmView || !S.film.isVisible() || filmParked) return;
   filmBounds = S.film.getBounds();
   S.film.setFocusable(false);
   S.film.setSkipTaskbar(true);
@@ -149,7 +154,7 @@ function parkFilm() {
   sendFilmState();
 }
 function showFilm() {
-  if (!filmAlive()) return;
+  if (!filmAlive() || S.filmView) return;
   const film = S.film;
   if (filmParked) {
     film.setFocusable(true);
@@ -201,6 +206,22 @@ function siteUserAgent(wc, url) {
   if (want && wc.getUserAgent() !== want) wc.setUserAgent(want);
 }
 
+// Saytların açıldığı hər görünüşün (gizli pəncərə və ya <webview>) ortaq ayarları
+const sitePrefs = () => ({
+  partition: FILM_PARTITION,
+  preload: FILM_GUARD,
+  contextIsolation: true,
+  sandbox: true,
+  nodeIntegration: false,
+  nodeIntegrationInSubFrames: true, // guard iframe-lərdə də işləsin (film pleyerləri çox vaxt iframe-dədir)
+  webSecurity: true,
+  backgroundThrottling: false, // pəncərə gizli/arxada olsa da dayanmır
+  autoplayPolicy: 'no-user-gesture-required',
+  disableHtmlFullscreenWindowResize: true, // pleyerin "tam ekran"ı pəncərəni böyütmür, videonu çərçivəyə doldurur
+  spellcheck: false,
+  devTools: !app.isPackaged,
+});
+
 let vpTimer = null;
 function ensureFilm() {
   if (filmAlive()) return S.film;
@@ -215,27 +236,70 @@ function ensureFilm() {
     autoHideMenuBar: true,
     icon: ICON,
     webPreferences: {
-      partition: FILM_PARTITION,
-      preload: FILM_GUARD,
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: true, // guard iframe-lərdə də işləsin (film pleyerləri çox vaxt iframe-dədir)
-      webSecurity: true,
-      backgroundThrottling: false, // pəncərə gizli/arxada olsa da dayanmır
-      autoplayPolicy: 'no-user-gesture-required',
-      disableHtmlFullscreenWindowResize: true, // pleyerin "tam ekran"ı pəncərəni böyütmür, videonu çərçivəyə doldurur
+      ...sitePrefs(),
       paintWhenInitiallyHidden: true,
-      spellcheck: false,
       zoomFactor: filmZoom(),
-      devTools: !app.isPackaged,
     },
   });
   S.film = film;
+  S.filmView = false;
   film.setMenuBarVisibility(false);
   perfmon.attachWindow(film, 'kino');
   diag.event('K', 'kino-open');
-  const wc = film.webContents;
+  // İstifadəçi ayrıca pəncərəni kiçiltsə — kiçiltmə yerinə kənara çıxar (paylaşım donmasın)
+  film.on('minimize', () => { if (!filmAlive()) return; film.restore(); parkFilm(); });
+  film.on('show', sendFilmState);
+  film.on('hide', sendFilmState);
+  // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
+  film.on('closed', () => { if (S.film === film) filmGone(); });
+  film.on('resize', refreshViewport);
+  wireSite(film.webContents);
+  // Pəncərə əvvəldən həqiqətən "görünür", sadəcə ekranın kənarındadır. Beləcə sayt (YouTube) üçün
+  // document.hidden/visibilityState-i saxtalaşdırmağa ehtiyac qalmır — YouTube belə dəyişiklikləri
+  // robot əlaməti kimi görüb videonu ilk dəqiqədə dayandıra bilir.
+  film.setSkipTaskbar(true);
+  film.setFocusable(false);
+  film.setPosition(-32000, -32000);
+  film.showInactive();
+  filmParked = true;
+  fitFilm(); // miqyas indi dəqiq məlumdur
+  return film;
+}
+function filmGone() {
+  S.film = null;
+  S.filmView = false;
+  diag.event('K', 'kino-closed');
+  clearInterval(vpTimer);
+  vpTimer = null;
+  media.stopMediaPoll();
+  sendFilmState();
+}
+
+// Birgə izləmə: tətbiq pəncərəsindəki <webview> Kino-nun yerini tutur (pəncərə əməlləri yoxdur, qalan hər şey eynidir)
+function adopt(wc) {
+  if (filmAlive()) nav('close');
+  filmParked = false;
+  S.film = {
+    webContents: wc,
+    isDestroyed: () => wc.isDestroyed(),
+    isVisible: () => true,
+    getBounds: () => S.win.getBounds(),
+    getContentSize: () => (filmVP ? [Math.round(filmVP.w), Math.round(filmVP.h)] : S.win.getContentSize()),
+    destroy: () => { toWin('watch-closed'); if (!wc.isDestroyed()) wc.close(); },
+  };
+  S.filmView = true;
+  diag.event('K', 'watch-view');
+  wc.once('destroyed', () => { if (S.film?.webContents === wc) filmGone(); });
+  wc.on('dom-ready', () => { if (isYouTube(wc.getURL())) wc.insertCSS(YT_FILL).catch(() => {}); });
+  wireSite(wc);
+}
+// YouTube pleyeri bütün sahəni tutur; saytın başqa səhifələrinə toxunulmur
+const YT_FILL = `ytd-watch-flexy:not([hidden]) #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important;
+  height: 100vh !important; z-index: 2147483000 !important; background: #000 !important; }
+  html:has(ytd-watch-flexy:not([hidden]) #movie_player) { overflow: hidden !important; }`;
+
+// Saytın özünə aid hər şey: ad (user-agent), reklam sayğacı, ölçü, jurnal, pleyer yoxlaması
+function wireSite(wc) {
   // Səhifə yüklənərkən icra olunan skriptlər (reklam bloklayıcı, ölçü yoxlaması) 'did-stop-loading'-i gözləyir —
   // ağır saytda (YouTube) 10-dan çox ola bilər, bu sızma deyil
   wc.setMaxListeners(50);
@@ -245,19 +309,6 @@ function ensureFilm() {
   // Yeni səhifə — bloklanan sayğac sıfırdan. 'did-navigate' yox: o, main-ə gec çatır və səhifənin
   // ilk (artıq bloklanmış) sorğularından SONRA sayğacı sıfırlayırdı (sürətli maşında 🛡️ 0 göstərirdi).
   wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) adblock.resetCount(); });
-  // İstifadəçi ayrıca pəncərəni kiçiltsə — kiçiltmə yerinə kənara çıxar (paylaşım donmasın)
-  film.on('minimize', () => { if (!filmAlive()) return; film.restore(); parkFilm(); });
-  film.on('show', sendFilmState);
-  film.on('hide', sendFilmState);
-  // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
-  film.on('closed', () => {
-    S.film = null;
-    diag.event('K', 'kino-closed');
-    clearInterval(vpTimer);
-    vpTimer = null;
-    media.stopMediaPoll();
-    sendFilmState();
-  });
   wc.on('did-navigate', media.onNavigated);
   wc.on('did-navigate', () => { filmFS = false; });
   wc.on('enter-html-full-screen', () => { filmFS = true; });
@@ -267,16 +318,16 @@ function ensureFilm() {
   for (const ev of ['did-finish-load', 'enter-html-full-screen', 'leave-html-full-screen']) {
     wc.on(ev, () => { refreshViewport(); setTimeout(refreshViewport, 300); setTimeout(refreshViewport, 1000); });
   }
-  film.on('resize', refreshViewport);
   // Diaqnostika: yalnız domen yazılır
   wc.on('did-navigate', (_e, url) => diag.log('K', 'səhifə:', diag.hostOf(url)));
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => { if (isMain && code !== -3) diag.log('K', 'yüklənmədi:', code, desc, diag.hostOf(url)); });
   wc.on('render-process-gone', (_e, d) => diag.log('K', 'səhifə prosesi düşdü:', d?.reason, d?.exitCode));
   wc.on('unresponsive', () => diag.log('K', 'səhifə cavab vermir'));
   wc.on('responsive', () => diag.log('K', 'səhifə yenə cavab verir'));
-  wc.on('enter-html-full-screen', () => diag.log('K', 'tam ekran', film.getContentSize()));
+  wc.on('enter-html-full-screen', () => diag.log('K', 'tam ekran', S.film?.getContentSize()));
   wc.on('leave-html-full-screen', () => diag.log('K', 'tam ekrandan çıxdı'));
-  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) siteUserAgent(wc, e.url); });
+  let started = 0; // başlamış keçidlərin sayı
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { started++; siteUserAgent(wc, e.url); } });
   // Server yönləndirməsi (məs. youtube.com → accounts.google.com) yeni keçid sayılmır, keçidin ortasında adı dəyişmək
   // isə Electron-u çökdürür. Ad fərqlidirsə, yönləndirmə dayandırılır və hədəf adi keçid kimi açılır.
   let hops = [];
@@ -288,22 +339,14 @@ function ensureFilm() {
     if (hops.length >= 10) { diag.log('K', 'yönləndirmə dövrü kəsildi:', diag.hostOf(e.url)); return; }
     hops.push(Date.now());
     const { url } = e;
-    setImmediate(() => { if (filmAlive() && S.film.webContents === wc) wc.loadURL(url).catch(() => {}); });
+    const n = started; // bu arada istifadəçi başqa ünvan açıbsa, köhnə yönləndirmə onu əvəz etməsin
+    setImmediate(() => { if (n === started && filmAlive() && S.film.webContents === wc) wc.loadURL(url).catch(() => {}); });
   });
-  // Pəncərə əvvəldən həqiqətən "görünür", sadəcə ekranın kənarındadır. Beləcə sayt (YouTube) üçün
-  // document.hidden/visibilityState-i saxtalaşdırmağa ehtiyac qalmır — YouTube belə dəyişiklikləri
-  // robot əlaməti kimi görüb videonu ilk dəqiqədə dayandıra bilir.
-  film.setSkipTaskbar(true);
-  film.setFocusable(false);
-  film.setPosition(-32000, -32000);
-  film.showInactive();
-  filmParked = true;
   filmVP = null;
   filmFS = false;
-  fitFilm(); // miqyas indi dəqiq məlumdur
+  clearInterval(vpTimer);
   vpTimer = setInterval(refreshViewport, 5000);
   media.startMediaPoll();
-  return film;
 }
 
 // Səhifənin real ölçüsü (DIP). Pəncərə ölçüsü ilə həmişə eyni deyil: tutulan tab "tam ekran"a keçəndə
@@ -356,7 +399,7 @@ function toInputEvent(ev, w, h) {
   }
 }
 function forwardInput(ev) {
-  if (!filmAlive()) return;
+  if (!filmAlive() || S.filmView) return;
   const [w, h] = filmVP ? [filmVP.w, filmVP.h] : S.film.getContentSize();
   const out = toInputEvent(ev, w, h);
   if (out) S.film.webContents.sendInputEvent(out);
@@ -364,8 +407,11 @@ function forwardInput(ev) {
 
 // ---- Pəncərədən gələn əmrlər (IPC yoxlamasından sonra) ----
 async function open(url, hd) {
+  if (S.filmView && typeof hd === 'boolean') nav('close'); // paylaşım üçün Kino ayrıca pəncərədə açılmalıdır
   if (typeof hd === 'boolean') { filmQ = hd ? 1080 : 900; if (!filmAlive() || !S.film.isVisible() || filmParked) fitFilm(); }
+  const view = S.filmView && S.film;
   await adblock.whenReady(5000); // ilk açılışda filtrlər hələ yüklənirsə, qısa gözlə
+  if (view && S.film !== view) return; // gözləyərkən görünüş bağlanıb: gizli pəncərə açılmasın
   ensureFilm().webContents.loadURL(url).catch(() => {}); // yükləmə xətası (məs. offline) — state ilə görünür
   sendFilmState();
 }
@@ -390,7 +436,7 @@ function diagInfo() {
   if (!filmAlive()) return null;
   const scale = filmDisplay()?.scaleFactor;
   const drawn = filmVP && scale ? [Math.round(filmVP.w * scale), Math.round(filmVP.h * scale)] : null; // real çəkilən piksel
-  return { size: S.film.getContentSize(), viewport: filmVP, drawn, fullscreen: filmFS, zoom: S.film.webContents.getZoomFactor(), scale, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
+  return { size: S.film.getContentSize(), viewport: filmVP, drawn, fullscreen: filmFS, zoom: S.film.webContents.getZoomFactor(), scale, q: filmQ, view: S.filmView, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
 }
 
-module.exports = { hold, takeHold, holdSize, firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };
+module.exports = { FILM_PARTITION, sitePrefs, adopt, hold, takeHold, holdSize, firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };

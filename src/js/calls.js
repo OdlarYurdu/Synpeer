@@ -78,6 +78,7 @@ function onIncomingCall(call) {
   const kind = call.metadata?.kind;
 
   if (kind === 'screen') {
+    if (syncOn()) syncClose(); // partnyor ekranını paylaşır
     if (S.screenStream) {
       if (!yieldShareTo()) return call.close(); // eyni anda paylaşma — host qalib
       stopShare();

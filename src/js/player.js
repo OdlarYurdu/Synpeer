@@ -27,6 +27,7 @@ function mediaNow() {
   return M.st.d ? Math.min(t, M.st.d) : t;
 }
 function mediaVisible() {
+  if (syncOn()) return !!M.st;
   if (!M.st || !S.admitted) return false;
   if (mediaLocal()) return filmCtl() || (!S.pinCam && S.film.open);
   return mediaRemote() && !S.pinCam;
@@ -58,7 +59,7 @@ function renderMedia() {
   const paused = M.st.paused;
   setIcon(el.mbPlay, paused ? 'play' : 'pause');
   el.mbPlay.classList.toggle('paused', paused);
-  el.mbCount.classList.toggle('hidden', !paused || !!M.cd);
+  el.mbCount.classList.toggle('hidden', !paused || !!M.cd || (syncOn() && Y.T?.play));
   const d = M.st.d;
   const t = mediaNow();
   el.mbTime.textContent = fmtTime(t);
@@ -76,6 +77,7 @@ const cmdLabel = (a, v, pausedBefore) => (a === 'toggle' ? (pausedBefore ? '▶'
 function mediaCmd(a, v) {
   if (!MEDIA_CMDS.has(a) || !M.st) return;
   const label = cmdLabel(a, v, M.st.paused);
+  if (syncOn()) { syncCmd(a, v); osd(label, null); return; }
   if (mediaLocal()) {
     window.desktop.film.media(a, v).then(setMedia).catch(() => {});
   } else if (mediaRemote()) {
@@ -132,6 +134,7 @@ for (const ev of ['pointerup', 'pointercancel', 'blur']) el.mbSeek.addEventListe
 el.mbCount.onclick = () => { send({ type: 'cd' }); startCountdown(); };
 if (hasFilm) {
   window.desktop.film.onMedia((st) => {
+    if (syncOn()) { pickVideo(st); return; }
     if (!mediaLocal()) { if (M.st && !mediaRemote()) setMedia(null); return; }
     setMedia(st);
     if (st?.ok) filmFpsSync(st.fps);
@@ -177,7 +180,7 @@ function startCountdown() {
       el.cdNum.textContent = '🍿';
       el.cdText.textContent = 'Xoş seyrlər!';
       Sound.play('go');
-      if (mediaLocal()) window.desktop.film.media('play').then(setMedia).catch(() => {});
+      if (syncOn()) { if (syncBoss()) syncCmd('play'); } else if (mediaLocal()) window.desktop.film.media('play').then(setMedia).catch(() => {});
       M.cd = setTimeout(() => { el.countdown.classList.add('hidden'); M.cd = null; renderMedia(); }, 900);
     }
   };

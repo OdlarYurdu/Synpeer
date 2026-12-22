@@ -91,6 +91,7 @@ function onConnClosed(conn) {
 }
 
 function closeConn() {
+  syncPeerGone();
   diagPeerGone(); // razılıq və gözləyən sorğular bu partnyora aid idi
   clearTimeout(S.connectTimer);
   clearInterval(S.hbTimer);
@@ -193,6 +194,7 @@ function onData(d) {
 
   if (!S.admitted) return; // aşağıdakılar yalnız təsdiqlənmiş partnyordan
   if (d.type.startsWith('diag-')) return onDiagMsg(d);
+  if (d.type.startsWith('sy-')) return onSyncMsg(d);
   switch (d.type) {
     case 'chat':
       if (typeof d.text !== 'string') return;
@@ -316,6 +318,7 @@ function onPartnerJoined() {
   setStatus(`${S.peerName} ilə bağlıdır`, 'ok');
   sys(`${S.peerName} otağa qoşuldu 💜`);
   addRecent(S.room, S.peerName);
+  syncJoined();
   Sound.play('join');
   render();
 }

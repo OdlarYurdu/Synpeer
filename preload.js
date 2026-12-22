@@ -30,6 +30,17 @@ contextBridge.exposeInMainWorld('desktop', {
   },
   getSources: () => ipcRenderer.invoke('get-sources'),
   selectSource: (id, audio) => ipcRenderer.invoke('select-source', id, audio),
+  // Birgə izləmə: sayt pəncərənin içində birbaşa açılır, pleyer ortaq vaxta bağlanır
+  watch: {
+    open: (url) => ipcRenderer.invoke('watch-open', String(url)),
+    ping: () => ipcRenderer.invoke('watch-ping'),
+    set: (key, t) => ipcRenderer.invoke('watch-set', String(key), t),
+    onSide: (cb) => { ipcRenderer.on('watch-side', (_e, s) => cb(s)); },
+    onAct: (cb) => { ipcRenderer.on('watch-act', (_e, a) => cb(a)); },
+    onNav: (cb) => { ipcRenderer.on('watch-nav', (_e, n) => cb(n)); },
+    onInput: (cb) => { ipcRenderer.on('watch-input', () => cb()); },
+    onClosed: (cb) => { ipcRenderer.on('watch-closed', () => cb()); },
+  },
   // Kino brauzeri
   film: {
     open: (url, hd) => ipcRenderer.invoke('film-open', String(url), typeof hd === 'boolean' ? hd : undefined),

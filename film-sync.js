@@ -1,0 +1,178 @@
+// Birgə izləmə: videonu ortaq vaxt xəttinə bağlı saxlayır (Kino sessiyasının preload-u, hər çərçivədə yüklənir).
+// Əmr gəlməyincə heç nə etmir. Sayta heç bir API açılmır: kod ayrı (təcrid olunmuş) dünyadadır, sayt onu görmür və dəyişə bilmir.
+//
+// main → 'sync-set'  { v, play, pos, at, d, vol } | null   at — BU səhifənin saatı ilə (performance.now), gələcəkdə ola bilər
+// main → 'sync-ping' n  → 'sync-pong' { n, now }    saatların fərqi üçün
+// → main 'sync-side'  vəziyyət (saniyədə 4 dəfə)
+// → main 'sync-act'   { a: 'play' | 'pause' | 'seek', pos }  yalnız istifadəçinin öz hərəkəti
+'use strict';
+const { ipcRenderer } = require('electron');
+
+// ---------- Düzəliş ----------
+// Fərq kiçikdirsə, video hiss olunmadan bir az tez/yavaş oynadılır (səsin tonu dəyişmir), böyükdürsə, sarınır.
+const P = { start: 0.008, stop: 0.003, gain: 1.5, max: 0.08, jump: 0.6 };
+// e: video − ortaq vaxt (san, müsbət = irəlidədir); on: düzəliş artıq gedir → oynatma sürəti, null = sarımaq lazımdır
+function steer(e, on) {
+  const a = Math.abs(e);
+  if (a > P.jump) return null;
+  if (a < (on ? P.stop : P.start)) return 1;
+  return Math.round((1 - Math.max(-P.max, Math.min(P.max, e / P.gain))) * 1000) / 1000;
+}
+const median3 = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+if (typeof module === 'object' && module) module.exports = { steer, P };
+
+// ---------- Pleyer ----------
+let T = null; // indiki əmr
+let video = null;
+let timer = null, startTimer = null, sideTimer = null;
+let errs = []; // son fərqlər (ortanca götürülür)
+let quietUntil = 0; // sarımadan/başlanğıcdan sonra ölçmə oturuşana qədər düzəliş yoxdur
+let measure = null; // 'start' | 'seek' — növbəti ölçmə hansı gecikməni öyrədir
+let startLead = 0.03; // play() deyəndən ilk kadra qədər keçən vaxt (san), hər başlanğıcda dəqiqləşir
+let seekLead = 0.12;
+let ownUntil = 0; // bu ana qədər gələn hadisələr bizim öz əməlimizdir
+let actTimer = null, seekFrom = null;
+let refused = 0;
+let vol = null; // tətbiqin səs slayderi; yalnız dəyişəndə tətbiq olunur
+
+const now = () => performance.now();
+const own = (ms = 600) => { ownUntil = now() + ms; };
+const running = () => !!T && T.play;
+const want = () => (running() ? T.pos + Math.max(0, now() - T.at) / 1000 : T.pos);
+// Reklam: YouTube-da pleyerin öz işarəsi; başqa saytlarda videonun uzunluğu filminkindən fərqlidir (reklam çarxı)
+const adOn = () => !!document.querySelector('.html5-video-player.ad-showing')
+  || (!!T?.d && !!video && Number.isFinite(video.duration) && Math.abs(video.duration - T.d) > Math.max(5, T.d * 0.02));
+
+function findVideo() {
+  let best = 0, v = null;
+  const vids = [...document.querySelectorAll('video')];
+  // Bəzi pleyerlər videonu shadow DOM-da gizlədir (media.js də belə axtarır)
+  const walk = (root, depth) => { if (depth > 4) return; for (const n of root.querySelectorAll('*')) if (n.shadowRoot) { vids.push(...n.shadowRoot.querySelectorAll('video')); walk(n.shadowRoot, depth + 1); } };
+  if (!vids.length) walk(document, 0);
+  for (const x of vids) {
+    const r = x.getBoundingClientRect();
+    const a = Math.max(0, r.width) * Math.max(0, r.height);
+    if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
+  }
+  if (v === video || !v) return;
+  if (video) for (const [e, f] of HOOKS) video.removeEventListener(e, f, true);
+  video = v;
+  if (vol !== null) v.volume = vol;
+  if (T && v.preload !== 'auto') v.preload = 'auto'; // başlamamış video da yüklənsin, yoxsa "hazır" olmaz
+  errs = [];
+  for (const [e, f] of HOOKS) v.addEventListener(e, f, true);
+}
+function setRate(r) { if (Math.abs(video.playbackRate - r) > 0.0005) video.playbackRate = r; }
+function jump(t) {
+  own();
+  errs = [];
+  quietUntil = now() + 900;
+  video.currentTime = Math.max(0, Number.isFinite(video.duration) ? Math.min(t, video.duration) : t);
+}
+function play() {
+  own();
+  quietUntil = now() + 350;
+  errs = [];
+  measure = 'start';
+  video.play().then(() => { refused = 0; }, () => { refused++; });
+}
+function pause() { own(); video.pause(); }
+
+function begin() {
+  clearTimeout(startTimer);
+  startTimer = null;
+  if (!running() || !video || adOn()) return;
+  const wait = T.at - startLead * 1000 - now();
+  if (wait > 4) { startTimer = setTimeout(begin, wait); return; }
+  if (video.paused) play();
+}
+function tick() {
+  if (!T) return;
+  findVideo();
+  if (!video) return;
+  if (adOn()) { adAt = now(); setRate(1); if (video.paused) { own(); video.play().catch(() => {}); } return; } // reklama toxunulmur, o biri tərəf gözləyir
+  if (userBusy()) return;
+  if (!running()) {
+    setRate(1);
+    if (!video.paused) pause();
+    // Dayananda hər iki ekranda eyni kadr olsun
+    if (!video.seeking && video.readyState > 0 && Math.abs(video.currentTime - T.pos) > 0.02 && now() > quietUntil) jump(T.pos);
+    return;
+  }
+  if (now() < T.at - startLead * 1000) { if (!video.paused) pause(); if (!startTimer) begin(); return; }
+  if (video.paused) { if (!video.ended && refused < 5 && now() > ownUntil) play(); return; }
+  if (video.seeking || video.readyState < 3 || now() < quietUntil) return;
+  errs.push(video.currentTime - want());
+  if (errs.length > 3) errs.shift();
+  if (errs.length < 3) return;
+  const e = median3(errs);
+  if (measure === 'start') startLead = Math.max(0, Math.min(0.5, startLead - e * 0.6));
+  if (measure === 'seek') seekLead = Math.max(0, Math.min(1.5, seekLead - e * 0.6));
+  measure = null;
+  const r = steer(e, video.playbackRate !== 1);
+  if (r === null) { jump(want() + seekLead); measure = 'seek'; return; }
+  setRate(r);
+}
+
+// ---------- İstifadəçi saytın öz pleyerini idarə edir ----------
+// Sayt videonu özü də dayandırıb-oynada bilər (avtomatik başlama, bufer). İstifadəçi olduğu yalnız səhifəyə təzəcə
+// klikləyib və ya düymə basıbsa qəbul edilir; əks halda video sadəcə vaxt xəttinə qaytarılır.
+// Reklamda və ondan dərhal sonra saytın özü keçid edir ("Skip ad" kliki istifadəçinin sarıması deyil)
+let adAt = -1e9;
+const byUser = () => now() > ownUntil && navigator.userActivation.isActive && !adOn() && now() - adAt > 2000;
+const userBusy = () => !!actTimer;
+function act() {
+  clearTimeout(actTimer);
+  // Sarıyanda pleyerlər videonu bir anlıq dayandırır — nəticəyə hərəkət bitəndən sonra baxılır. Yeni yerin yüklənməsi
+  // gözlənilmir (currentTime artıq odur): yavaş internetdə o biri tərəf bunu ilişmə sayıb videonu geri qaytarardı
+  actTimer = setTimeout(() => {
+    actTimer = null;
+    if (!T || !video) return;
+    const pos = video.currentTime;
+    const seeked = seekFrom !== null;
+    seekFrom = null;
+    if (seeked && Math.abs(pos - want()) > 0.3) ipcRenderer.send('sync-act', { a: 'seek', pos });
+    else if (video.paused === T.play) ipcRenderer.send('sync-act', { a: video.paused ? 'pause' : 'play', pos });
+    else return;
+    if (!video.paused) pause(); // cavab gələnə qədər qabağa qaçmasın: ikisi birlikdə davam edəcək
+    own(1200);
+    quietUntil = now() + 1200;
+  }, seekFrom !== null ? 250 : 120);
+}
+const HOOKS = [
+  ['pause', () => { if (T && byUser() && !video.ended) act(); }],
+  ['play', () => { if (T && byUser()) act(); }],
+  ['seeking', () => { if (T && byUser()) { seekFrom ??= video.currentTime; act(); } }],
+];
+
+function side() {
+  if (!T) return;
+  const v = video;
+  if (!v) { ipcRenderer.send('sync-side', { v: T.v, t: 0, d: 0, rs: 0, ahead: 0, ad: adOn(), area: 0 }); return; }
+  let ahead = 0;
+  for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime;
+  const r = v.getBoundingClientRect();
+  const live = running() && !v.paused && !v.seeking && now() > T.at + 50;
+  ipcRenderer.send('sync-side', {
+    v: T.v, t: v.currentTime, d: Number.isFinite(v.duration) ? v.duration : 0, rs: v.seeking ? 0 : v.readyState, ahead, ad: adOn(), busy: userBusy(),
+    e: live ? v.currentTime - want() : null, rate: v.playbackRate, area: Math.round(r.width * r.height),
+  });
+}
+
+ipcRenderer.on('sync-ping', (_e, n) => ipcRenderer.send('sync-pong', { n, now: now() }));
+ipcRenderer.on('sync-set', (_e, next) => {
+  const was = T;
+  T = next && Number.isInteger(next.v) ? { v: next.v, play: next.play === true, pos: Number(next.pos) || 0, at: Number(next.at) || 0, d: Number(next.d) || 0 } : null;
+  if (!T) {
+    clearInterval(timer); clearInterval(sideTimer); clearTimeout(startTimer); clearTimeout(actTimer);
+    timer = sideTimer = startTimer = actTimer = null;
+    if (video && was) setRate(1);
+    return;
+  }
+  if (next.vol >= 0 && next.vol <= 1 && next.vol !== vol) { vol = next.vol; if (video) video.volume = vol; }
+  // İstifadəçinin yarımçıq hərəkəti (actTimer) qalır: gözləmə əmri onun sarımasını ləğv etməsin
+  if (was?.v !== T.v) { clearTimeout(startTimer); startTimer = null; quietUntil = 0; errs = []; refused = 0; }
+  if (!timer) { timer = setInterval(tick, 100); sideTimer = setInterval(side, 250); }
+  tick();
+  side();
+});

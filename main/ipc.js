@@ -13,6 +13,7 @@ const media = require('./media');
 const perfmon = require('./perfmon');
 const { sanitize } = require('../src/lib/diag-lib');
 const updater = require('./updater');
+const { registerWatchIpc } = require('./watch');
 const { S, toWin } = require('./state');
 const { assertApp, fromApp, isWebUrl } = require('./security');
 
@@ -34,6 +35,7 @@ function rateLimit(max) {
 }
 
 function registerIpc() {
+  registerWatchIpc();
   // ---- Ekran seçicisi ----
   ipcMain.handle('get-sources', (e) => { assertApp(e); return capture.getSources(); });
   ipcMain.handle('select-source', (e, id, audio) => { assertApp(e); capture.selectSource(id, audio); });

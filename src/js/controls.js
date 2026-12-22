@@ -19,7 +19,7 @@ const isTyping = (t) => !!t && (t.isContentEditable || t.tagName === 'TEXTAREA'
   || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(t.type)));
 function canIdle() {
   const a = document.activeElement;
-  return S.inRoom && !!(S.remoteScreen || S.screenStream) && !hoverChrome && !openModal()
+  return S.inRoom && !!(S.remoteScreen || S.screenStream || syncOn()) && !hoverChrome && !openModal()
     && !isTyping(a);
 }
 ['mousemove', 'mousedown', 'wheel', 'touchstart', 'keydown'].forEach((ev) =>
@@ -50,7 +50,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     const m = openModal();
     if (m === el.diagPanel) { closeDiag(); return; }
-    if (m && m !== el.admit && m !== el.diagConsent) { hideModal(m); return; }
+    if (m && m !== el.admit && m !== el.diagConsent && m !== el.watchAsk) { hideModal(m); return; }
     if (anyPopOpen()) { togglePop(null, null, false); return; }
     if (t?.tagName === 'INPUT') t.blur();
     return;

@@ -29,7 +29,8 @@ function assertApp(e) {
 function guardNavigation() {
   app.on('web-contents-created', (_e, wc) => {
     const allowed = (url) => (isFilm(wc) ? isWebUrl(url) : isAppUrl(url));
-    wc.on('will-attach-webview', (ev) => ev.preventDefault());
+    // Tətbiqin öz pəncərəsinin qoşulmaları main/watch.js-də yoxlanılır, qalan hər yerdə <webview> qadağandır
+    wc.on('will-attach-webview', (ev) => { if (!isAppUrl(wc.getURL())) ev.preventDefault(); });
     wc.on('will-navigate', (ev, url) => { if (!allowed(url)) ev.preventDefault(); });
     wc.on('will-redirect', (ev, url) => { if (!allowed(url)) ev.preventDefault(); });
     wc.setWindowOpenHandler(({ url }) => {

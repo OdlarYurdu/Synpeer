@@ -4,6 +4,7 @@
 const S = {
   win: null, // tətbiq pəncərəsi
   film: null, // Kino brauzeri (gizli işləyir, görüntüsü səhnəyə tutulur)
+  filmView: false, // Birgə izləmə: Kino ayrıca pəncərə deyil, tətbiq pəncərəsinin içindəki <webview>-dur
 };
 const winAlive = () => !!S.win && !S.win.isDestroyed();
 const filmAlive = () => !!S.film && !S.film.isDestroyed();
