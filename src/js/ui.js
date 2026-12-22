@@ -164,7 +164,7 @@ function hideModal(m) {
   m.classList.add('hidden');
   if (lastFocus?.isConnected) lastFocus.focus();
 }
-const openModal = () => [el.admit, el.picker, el.help].find((m) => !m.classList.contains('hidden'));
+const openModal = () => [el.admit, el.diagConsent, el.picker, el.help, el.diagPanel].find((m) => !m.classList.contains('hidden'));
 el.helpBtn.onclick = () => showModal(el.help);
 el.helpClose.onclick = () => hideModal(el.help);
 el.help.addEventListener('mousedown', (e) => e.target === el.help && hideModal(el.help));

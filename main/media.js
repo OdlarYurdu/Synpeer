@@ -1,6 +1,8 @@
 // Synpeer — Kino pleyeri: saytdakı əsas videonu idarə etmək, YouTube xətasından avtomatik bərpa, keyfiyyət həddi
 'use strict';
 const diag = require('./diag');
+const perfmon = require('./perfmon');
+const { NA } = require('../src/lib/diag-lib');
 const { S, filmAlive, toWin } = require('./state');
 
 // ---------------------------------------------------------------------------
@@ -86,6 +88,107 @@ function publicMedia(st) {
 }
 
 // ---------------------------------------------------------------------------
+// Diaqnostika: pleyerin dərin statistikası (2 saniyədən bir, yalnız tapılmış pleyer çərçivəsində).
+// Bufer, atılan/korlanmış kadrlar, ekrana çıxan kadrlar (requestVideoFrameCallback), waiting/stalled/seeking,
+// səhifənin görünməsi, YouTube pleyer vəziyyəti və "Stats for nerds" (video ID-si, cpn və ünvanlar olmadan).
+// Google hesabına girişin olub-olmaması yalnız istifadəçi diaqnostika panelində icazə veribsə yoxlanılır.
+// ---------------------------------------------------------------------------
+const diagOpts = { signIn: false };
+const statsScript = (signIn) => `(() => {
+  const D = window.__spDiag || (window.__spDiag = { vis: 0, waiting: 0, stalled: 0, seeking: 0, waitMs: 0, waitAt: 0, pres: 0, maxGap: 0, lastPres: 0, v: null, errs: 0, vid: 0, seen: new WeakSet() });
+  if (!D.hooked) { D.hooked = true; document.addEventListener('visibilitychange', () => { D.vis++; }); }
+  let v = null, best = 0;
+  for (const x of document.querySelectorAll('video')) {
+    const r = x.getBoundingClientRect();
+    const a = Math.max(0, r.width) * Math.max(0, r.height);
+    if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
+  }
+  if (!v) return null;
+  if (D.v !== v) {
+    D.v = v; D.pres = null; D.lastPres = 0; D.maxGap = 0; D.waitAt = 0;
+    const vid = ++D.vid;
+    const endWait = () => { if (D.v === v && D.waitAt) { D.waitMs += performance.now() - D.waitAt; D.waitAt = 0; } };
+    // Əvvəl görülmüş <video>-ya qayıdanda (A → B → A) dinləyicilər ikinci dəfə qoşulmasın; sayğac yalnız cari video üçündür
+    if (!D.seen.has(v)) {
+      D.seen.add(v);
+      v.addEventListener('waiting', () => { if (D.v !== v) return; D.waiting++; if (!D.waitAt) D.waitAt = performance.now(); });
+      v.addEventListener('stalled', () => { if (D.v === v) D.stalled++; });
+      v.addEventListener('seeking', () => { if (D.v === v) D.seeking++; });
+      v.addEventListener('error', () => { if (D.v === v) D.errs++; });
+      v.addEventListener('playing', endWait); v.addEventListener('canplay', endWait); v.addEventListener('pause', endWait);
+    }
+    if (v.requestVideoFrameCallback) {
+      const f = (now, meta) => {
+        if (D.vid !== vid) return;
+        if (D.lastPres) D.maxGap = Math.max(D.maxGap, now - D.lastPres);
+        D.lastPres = now; D.pres = meta.presentedFrames;
+        v.requestVideoFrameCallback(f);
+      };
+      v.requestVideoFrameCallback(f);
+    }
+  }
+  const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+  let ahead = null;
+  try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime; } catch {}
+  const out = {
+    vid: D.vid, vw: v.videoWidth, vh: v.videoHeight, t: v.currentTime, d: isFinite(v.duration) ? v.duration : null, rate: v.playbackRate, paused: v.paused, ended: v.ended,
+    rs: v.readyState, ns: v.networkState, ahead: ahead === null ? null : Math.round(ahead * 10) / 10, ranges: v.buffered.length,
+    total: q ? q.totalVideoFrames : null, dropped: q ? q.droppedVideoFrames : null, corrupted: q && q.corruptedVideoFrames !== undefined ? q.corruptedVideoFrames : null,
+    presented: v.requestVideoFrameCallback ? D.pres : null, maxGapMs: Math.round(D.maxGap), sinceFrameMs: D.lastPres ? Math.round(performance.now() - D.lastPres) : null,
+    waiting: D.waiting, stalled: D.stalled, seeking: D.seeking, mediaErrors: D.errs, waitMs: Math.round(D.waitMs + (D.waitAt ? performance.now() - D.waitAt : 0)),
+    vis: document.visibilityState, hidden: document.hidden, visChanges: D.vis, err: v.error ? v.error.code : null,
+  };
+  D.maxGap = 0;
+  const p = document.getElementById('movie_player');
+  if (p) {
+    try { out.ytState = p.getPlayerState(); } catch {}
+    try { out.quality = p.getPlaybackQuality(); } catch {}
+    try {
+      const n = p.getStatsForNerds && p.getStatsForNerds();
+      if (n && typeof n === 'object') {
+        const keep = {};
+        for (const [k, val] of Object.entries(n)) {
+          if (/id|cpn|url|debug|mystery|session/i.test(k) || !/codec|resol|dims|frame|bandwidth|buffer|network|color|drm|latency|viewport|volume|live/i.test(k)) continue;
+          keep[k] = String(val && typeof val === 'object' ? JSON.stringify(val) : val).slice(0, 120);
+        }
+        out.nerds = keep;
+      }
+    } catch {}
+    const e = document.querySelector('.ytp-error');
+    if (e && e.getClientRects().length) out.why = ((e.querySelector('.ytp-error-content-wrap-reason') || e).innerText || '').split('\\n')[0].trim().slice(0, 80);
+  }
+  if (${signIn ? 'true' : 'false'}) {
+    out.signedIn = document.querySelector('#avatar-btn, ytd-topbar-menu-button-renderer img') ? 'bəli' : document.querySelector('a[href*="ServiceLogin"], ytd-button-renderer a[href*="accounts.google.com"]') ? 'xeyr' : 'naməlum';
+  }
+  return out;
+})()`;
+const cleanNum = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+function cleanStats(r) {
+  if (!r || typeof r !== 'object') return null;
+  const out = {};
+  for (const k of ['vid', 'vw', 'vh', 't', 'd', 'rate', 'rs', 'ns', 'ahead', 'ranges', 'total', 'dropped', 'corrupted', 'presented', 'maxGapMs', 'sinceFrameMs', 'waiting', 'stalled', 'seeking', 'mediaErrors', 'waitMs', 'visChanges', 'err', 'ytState']) out[k] = cleanNum(r[k]);
+  for (const k of ['paused', 'ended', 'hidden']) out[k] = typeof r[k] === 'boolean' ? r[k] : null;
+  for (const k of ['vis', 'quality', 'why', 'signedIn']) if (typeof r[k] === 'string') out[k] = r[k].replace(/https?:\/\/\S+/g, '').slice(0, 80);
+  if (r.nerds && typeof r.nerds === 'object') {
+    out.nerds = {};
+    for (const [k, v] of Object.entries(r.nerds).slice(0, 20)) if (typeof v === 'string') out.nerds[String(k).slice(0, 40)] = v.replace(/https?:\/\/\S+/g, '').slice(0, 120);
+  }
+  return out;
+}
+let statsBusy = false;
+async function pollStats() {
+  const frame = mediaFrame && !mediaFrame.isDestroyed?.() && mediaFrame.detached !== true ? mediaFrame : null;
+  if (!frame) { perfmon.setYt(null); return; }
+  if (statsBusy) return;
+  statsBusy = true;
+  let timer;
+  try {
+    const late = new Promise((_r, rej) => { timer = setTimeout(() => rej(new Error('səhifə 3 san cavab vermədi')), 3000); });
+    perfmon.setYt(cleanStats(await Promise.race([frame.executeJavaScript(statsScript(diagOpts.signIn)), late])));
+  } catch (e) { perfmon.setYt(NA('failed', String(e?.message || e).slice(0, 120))); } finally { clearTimeout(timer); statsBusy = false; }
+}
+
+// ---------------------------------------------------------------------------
 // Avtomatik bərpa: YouTube bəzən bir müddət sonra "Something went wrong" deyib ilişir (reklam
 // bloklayıcısı söndürülsə də). Tətbiqi yenidən açmaq düzəldir, çünki səhifə sıfırdan yüklənir —
 // eyni şeyi avtomatik edirik: xəta ekranı və ya uzun ilişmə görüləndə səhifə yenilənir və video
@@ -109,7 +212,7 @@ function healRecover(reason, why = '') {
   const now = Date.now();
   heal.tries = heal.tries.filter((x) => now - x < 10 * 60e3);
   if (heal.tries.length >= HEAL_MAX) {
-    if (!heal.gaveUp) { heal.gaveUp = true; healNotify({ phase: 'fail', reason }); }
+    if (!heal.gaveUp) { heal.gaveUp = true; healNotify({ phase: 'fail', reason }); perfmon.healEvent('fail', { reason, why, tries: heal.tries.length }); }
     return;
   }
   heal.gaveUp = false;
@@ -121,6 +224,7 @@ function healRecover(reason, why = '') {
   heal.movedAt = now;
   mediaFrame = null;
   if (why) diag.log('K', 'pleyer xətası:', why);
+  perfmon.healEvent('start', { reason, why, pos: Math.round(t * 10) / 10, try: heal.tries.length });
   healNotify({ phase: 'reload', reason, t });
   wc.reload();
 }
@@ -135,6 +239,7 @@ function smartReload() {
     heal.errAt = 0;
     heal.movedAt = now;
     healNotify({ phase: 'reload', reason: 'manual', t: heal.t });
+    perfmon.healEvent('start', { reason: 'manual', pos: Math.round(heal.t * 10) / 10 });
   }
   mediaFrame = null;
   wc.reload();
@@ -177,14 +282,16 @@ async function healTick(st, askedAt = Date.now()) {
     // Yeniləmədən dərhal sonra əvvəlcə başqa video (reklam/önizləmə) hazır ola bilər — eyni uzunluqda olanı gözlə.
     // (Ölçüyə görə gözləmək olmaz: tam ekrandan çıxanda pleyer kiçilir və bərpa 10+ san gecikirdi.)
     if (heal.resume.d > 0 && Math.abs(st.d - heal.resume.d) > 3 && now - heal.resume.at < 8000) return;
-    const { t, play, manual } = heal.resume;
+    const { t, play, manual, at } = heal.resume;
     heal.resume = null;
+    const before = st.t;
     if (t > 1 && Math.abs(st.t - t) > 1.5) await filmMedia('seekTo', t);
     await filmMedia(play ? 'play' : 'pause');
     heal.movedAt = Date.now();
     heal.lastT = -1;
     heal.watchUntil = Date.now() + HEAL_AFTER_MS;
     healNotify({ phase: 'ok', t, reason: manual ? 'manual' : 'auto' });
+    perfmon.healEvent('ok', { reason: manual ? 'manual' : 'auto', pos: Math.round(t * 10) / 10, loadedAt: Math.round(before * 10) / 10, durationMs: Date.now() - at });
     return;
   }
   if (!st.ok) { heal.errAt = 0; return; }
@@ -223,6 +330,7 @@ function startMediaPoll() {
       const askedAt = Date.now();
       const st = await filmMedia('get', 0, mediaTick % 4 === 0);
       await healTick(st, askedAt);
+      if (mediaTick % 2 === 0) pollStats(); // gözləmədən: statistika bərpanı və idarəni gecikdirməsin
       const pub = publicMedia(st);
       const j = JSON.stringify(pub);
       if (j !== lastMediaJson) { lastMediaJson = j; toWin('film-media', pub); }
@@ -236,6 +344,7 @@ function stopMediaPoll() {
   mediaBusy = false;
   heal.resume = null;
   lastMediaJson = '';
+  perfmon.setYt(null);
   toWin('film-media', { ok: false });
 }
 
@@ -259,4 +368,6 @@ function onNavigated() {
   if (heal.resume && !heal.resume.navAt) heal.resume.navAt = Date.now();
 }
 
-module.exports = { MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };
+const setDiagOpts = (o) => { diagOpts.signIn = o?.signIn === true; };
+
+module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };

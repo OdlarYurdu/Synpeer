@@ -3,6 +3,7 @@
 const { app, BrowserWindow } = require('electron');
 const { INDEX_PATH, PRELOAD, ICON } = require('./paths');
 const { S, filmAlive } = require('./state');
+const perfmon = require('./perfmon');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -26,6 +27,7 @@ function createWindow() {
   });
   S.win = win;
   win.setMenuBarVisibility(false);
+  perfmon.attachWindow(win, 'app');
   win.loadFile(INDEX_PATH);
   win.on('closed', () => {
     S.win = null;

@@ -9,6 +9,7 @@
 const path = require('path');
 const { app, BrowserWindow, session, screen } = require('electron');
 const diag = require('./main/diag');
+const perfmon = require('./main/perfmon');
 const film = require('./main/film');
 const capture = require('./main/capture');
 const { migrateUserData } = require('./main/migrate');
@@ -43,6 +44,7 @@ guardNavigation();
 
 function init() {
   diag.hookConsole();
+  perfmon.start(); // diaqnostika: sessiya faylı, saniyəlik ölçmələr, proses/enerji hadisələri
   // Rədd edilmiş promise-lər (məs. reklam bloklayıcının saytda xəta verən skriptləri) — Node-un iki sətirlik
   // xəbərdarlığı əvəzinə qısa, təkrarlanmayan jurnal sətri
   const seenRejections = new Map();
@@ -67,4 +69,10 @@ function init() {
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 }
 
+// Main prosesdə tutulmamış xəta: jurnala və dərhal diskə yaz. Monitor hadisəsi Electron-un adi davranışını (xəta pəncərəsi) dəyişmir
+process.on('uncaughtExceptionMonitor', (e) => {
+  diag.event('M', 'uncaught-exception', `${e?.name}: ${e?.message}`.slice(0, 300));
+  diag.flush(true);
+});
+app.on('before-quit', () => { perfmon.stop(); diag.endSession('quit'); });
 app.on('window-all-closed', () => app.quit());

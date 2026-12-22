@@ -13,7 +13,14 @@ async function acquire(audio, video) {
   const tries = [{ audio: audio && AUDIO_C, video: video && VIDEO_C }];
   if (audio && video) tries.push({ audio: AUDIO_C, video: false }, { audio: false, video: VIDEO_C });
   for (const c of tries) {
-    try { return await md.getUserMedia(c); } catch (e) { console.warn('getUserMedia', c, e.name); }
+    const t0 = performance.now();
+    try {
+      const s = await md.getUserMedia(c);
+      const v = s.getVideoTracks()[0];
+      dEvent('media-acquired', { ms: Math.round(performance.now() - t0), audio: !!s.getAudioTracks().length, video: !!v, settings: v ? (({ width, height, frameRate }) => ({ width, height, frameRate }))(v.getSettings()) : undefined });
+      if (v) S.camInitMs = Math.round(performance.now() - t0);
+      return s;
+    } catch (e) { console.warn('getUserMedia', c, e.name); dEvent('media-error', { name: e.name, audio: !!c.audio, video: !!c.video }); }
   }
   return null;
 }

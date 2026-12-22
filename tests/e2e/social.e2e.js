@@ -172,6 +172,49 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok(!(await visible(B, '#ambient')), 'Paylaşım bitəndə ambient sönür');
   });
 
+  // Diaqnostika: partnyordan hesabat (razılıq), birləşmiş hesabat, imtina halında yerli hesabat
+  await t('diag-peer', async () => {
+    await A.click('#settingsBtn');
+    await A.click('#diagBtn');
+    await A.waitForSelector('#diagPanel:not(.hidden)');
+    await A.waitForFunction(() => !el.diagPeer.disabled);
+    // 1) İmtina
+    await A.click('#diagPeer');
+    await B.waitForSelector('#diagConsent:not(.hidden)', { timeout: 8000 });
+    ok(/IP, otaq kodu, mesajlar/.test(await B.textContent('#diagConsentText')), 'Partnyorda razılıq pəncərəsi: nə göndərilmədiyi yazılıb');
+    await B.click('#diagConsentNo');
+    await A.waitForFunction(() => /imtina/.test(el.diagStatus.textContent), null, { timeout: 8000 });
+    const denied = await A.evaluate(async () => { const r = await fullReport(); return { local: !!r.local?.snapshots?.length, remote: r.remote }; });
+    ok(denied.local && denied.remote?.na === 'inactive', 'İmtina: yerli hesabat var, partnyor hissəsi N/A');
+    // İmtinadan dərhal sonra təkrar sorğu pəncərəni yenidən açmır
+    await A.click('#diagPeer');
+    await A.waitForFunction(() => /məşğul/.test(el.diagStatus.textContent), null, { timeout: 8000 });
+    ok(await B.evaluate(() => el.diagConsent.classList.contains('hidden')), 'İmtinadan sonra 5 san: təkrar sorğu razılıq pəncərəsini açmır');
+    await B.waitForFunction(() => Date.now() - DG.askedAt > 5000, null, { timeout: 8000 });
+    // 2) Razılıq
+    await A.click('#diagPeer');
+    await B.waitForSelector('#diagConsent:not(.hidden)', { timeout: 8000 });
+    await B.click('#diagConsentYes');
+    await A.waitForFunction(() => /alındı/.test(el.diagStatus.textContent), null, { timeout: 30000 });
+    const r = await A.evaluate(async () => { const x = await fullReport(); return { json: JSON.stringify(x), txt: DiagLib.toText(x), sid: x.sessionId, clock: x.clock, remoteRole: x.remote?.role, remoteSnaps: x.remote?.snapshots?.length, localSid: S.diagSid }; });
+    const bSid = await B.evaluate(() => S.diagSid);
+    ok(r.sid && r.sid === bSid, `Hər iki tərəfdə eyni anonim sessiya ID (${r.sid})`);
+    ok(r.remoteRole === 'guest' && r.remoteSnaps > 0, `Partnyorun hesabatı birləşdi (rol ${r.remoteRole}, ${r.remoteSnaps} saniyəlik ölçmə)`);
+    ok(Number.isFinite(r.clock?.offset) && Number.isFinite(r.clock?.rtt), `Saat fərqi ölçüldü: ${r.clock?.offset} ms (RTT ${r.clock?.rtt} ms)`);
+    ok(/==== PARTNYOR ====/.test(r.txt) && / P R /.test(r.txt) && / L R /.test(r.txt), 'TXT: iki tərəf və birləşmiş zaman xətti (L/P)');
+    ok(!r.json.includes(ROOM) && !r.txt.includes(ROOM), 'Birləşmiş hesabatda otaq kodu yoxdur');
+    ok(!/Haci|Stark/.test(r.json) && !/Haci|Stark/.test(r.txt), 'Birləşmiş hesabatda adlar yoxdur');
+    // Köhnə jurnal hissəsi də təmizlənir (xəta mətnində IP və tam ünvan)
+    const legacy = await A.evaluate(async () => { diag('connect ETIMEDOUT 140.82.112.3:443 https://x.example.com/a?token=1'); navigator.clipboard.writeText = async () => {}; return exportReport('txt', true); });
+    ok(legacy.includes('ETIMEDOUT') && !legacy.includes('140.82.112.3') && !legacy.includes('token=1') && !legacy.includes(ROOM), 'TXT-dəki köhnə jurnalda IP, tam ünvan və otaq kodu yoxdur');
+    // "Bu sessiyada həmişə" yalnız bu bağlantıya aiddir
+    ok(await B.evaluate(() => { DG.allowSession = true; diagPeerGone(); return DG.allowSession === false; }), 'Bağlantı kəsiləndə "həmişə icazə" sıfırlanır');
+    ok(!/"(ip|address|candidate|sdp|url)"\s*:/.test(r.json), 'Hesabatda IP/candidate/SDP/URL sahələri yoxdur');
+    require('fs').writeFileSync(`${SP}/diag-combined.txt`, r.txt);
+    await A.click('#diagClose');
+    ok(await A.evaluate(() => el.diagPanel.classList.contains('hidden')), 'Panel bağlanır');
+  });
+
   // Son otaqlar
   await t('recent', async () => {
     const r = JSON.parse(await B.evaluate(() => localStorage.getItem('wp-recent')));

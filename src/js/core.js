@@ -35,12 +35,20 @@ const hasFilm = isDesktop && typeof window.desktop.film === 'object';
 // Son hadisələr yaddaşda saxlanılır (Electron-da main prosesin jurnalına da gedir). Heç yerə göndərilmir —
 // yalnız istifadəçi "Diaqnostikanı kopyala" basanda mətn kimi verilir. Çat mesajları və tokenlər yazılmır.
 const DIAG = [];
+// Bu işə salınmada görünən bütün adlar (əvvəlki partnyorlar da) — jurnala yazılmazdan əvvəl silinir ki,
+// sonrakı partnyora göndərilən hesabata və sessiya faylına düşməsin
+const seenNames = new Set();
+function noNames(text) {
+  try { for (const n of [S.name, S.peerName]) if (n) seenNames.add(n); } catch {} // S hələ yaranmayıbsa
+  return DiagLib.hideNames(text, seenNames, '[ad]');
+}
 function diag(...parts) {
   let text = parts.map((x) => (x instanceof Error ? `${x.name}: ${x.message}` : typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })()))
-    .join(' ').replace(/\s+/g, ' ').slice(0, 400);
+    .join(' ').replace(/\s+/g, ' ');
   // Otaq kodu jurnala düşməsin (PeerJS xətalarında ID-nin içindədir)
   text = text.replace(/wparty-v1-[a-z0-9-]+/g, 'wparty-v1-…');
   try { if (S.room) text = text.split(S.room).join('…'); } catch {} // S hələ yaranmayıbsa
+  text = noNames(text).slice(0, 400); // kəsmə sonda: adın yarısı qalmasın
   DIAG.push(`${new Date().toISOString().slice(11, 23)} R ${text}`);
   if (DIAG.length > 300) DIAG.shift();
   try { window.desktop?.diag?.log(text); } catch {}
@@ -49,6 +57,18 @@ for (const k of ['warn', 'error']) {
   const orig = console[k].bind(console);
   console[k] = (...a) => { diag(`[${k}]`, ...a); orig(...a); };
 }
+// Strukturlu diaqnostika hadisəsi (zaman xətti üçün): main-ə gedir; brauzer versiyasında yerli saxlanılır
+const DEVENTS = [];
+function dEvent(type, data) {
+  if (typeof data === 'string') data = noNames(data);
+  const e = { t: Date.now(), src: 'R', type };
+  if (data !== undefined) e.data = data;
+  DEVENTS.push(e);
+  if (DEVENTS.length > 3000) DEVENTS.shift();
+  try { window.desktop?.diag?.event(type, data); } catch {}
+}
+window.addEventListener('error', (e) => dEvent('js-error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`.slice(0, 300)));
+window.addEventListener('unhandledrejection', (e) => dEvent('js-rejection', String(e.reason?.message || e.reason).slice(0, 300)));
 window.addEventListener('error', (e) => diag('[xəta]', e.message, `${String(e.filename || '').split('/').pop()}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => diag('[promise]', e.reason));
 

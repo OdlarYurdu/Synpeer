@@ -49,7 +49,8 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') {
     const m = openModal();
-    if (m && m !== el.admit) { hideModal(m); return; }
+    if (m === el.diagPanel) { closeDiag(); return; }
+    if (m && m !== el.admit && m !== el.diagConsent) { hideModal(m); return; }
     if (anyPopOpen()) { togglePop(null, null, false); return; }
     if (t?.tagName === 'INPUT') t.blur();
     return;

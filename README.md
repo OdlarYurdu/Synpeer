@@ -55,7 +55,7 @@
 - **Partnyor filmi bulanıq görür**: Kino brauzerindən istifadə et. Yuxarı sağdakı ping düyməsi səbəbi göstərir (prosessor və ya internet).
 - **Partnyor öz səsini əks-səda kimi eşidir**: paylaşan tərəf qulaqlıq taxsın.
 - **Netflix, Disney+ və ya Prime qara ekran göstərir**: bu, həmin xidmətlərin qorumasıdır (DRM), işləməyəcək.
-- **Başqa problem**: ⚙️ → **Diaqnostikanı kopyala** bas və mətni göndər. Mətndə çat mesajları və otaq kodu olmur.
+- **Başqa problem / aşağı FPS / donma**: ⚙️ → **Diaqnostika paneli** → problem baş verən zaman **Partnyordan da al**, sonra **TXT saxla** və faylı göndər. Hesabatda GPU, FPS (tutma → kodlama → şəbəkə → dekod → ekran), şəbəkə və YouTube pleyeri var; çat mesajları, otaq kodu, IP və sayt ünvanları olmur.
 
 ## 📄 Texniki məlumat
 

@@ -1,4 +1,4 @@
-// Synpeer — Tətbiq: versiya, avtomatik yeniləmə bildirişi, diaqnostikanın kopyalanması
+// Synpeer — Tətbiq: versiya, avtomatik yeniləmə bildirişi, qısa diaqnostika hesabatı
 'use strict';
 
 // ---------- Diaqnostika ----------
@@ -22,16 +22,7 @@ async function diagReport() {
   out.push(...(m ? m.lines : DIAG).slice(-300));
   return out.join('\n');
 }
-el.diagBtn.onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(await diagReport());
-    el.diagBtnText.textContent = 'Kopyalandı ✓ — indi göndər';
-  } catch (e) {
-    console.warn('diag copy', e);
-    el.diagBtnText.textContent = 'Kopyalamaq alınmadı';
-  }
-  setTimeout(() => { el.diagBtnText.textContent = 'Diaqnostikanı kopyala'; }, 3000);
-};
+// Panel və hesabatlar: diag-ui.js (diagReport qısa hesabat + jurnal kimi TXT-in sonuna əlavə olunur)
 
 // ---------- Versiya və avtomatik yeniləmə ----------
 if (window.desktop?.update) {

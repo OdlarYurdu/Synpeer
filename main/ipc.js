@@ -1,18 +1,25 @@
 // Synpeer — Pəncərə ↔ main IPC. Bütün kanallar buradadır: hər biri əvvəlcə göndərənin öz səhifəmiz
 // olduğunu (assertApp), sonra arqumentlərin növünü və həddini yoxlayır.
 'use strict';
-const { app, ipcMain, screen } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { app, dialog, ipcMain, screen } = require('electron');
 const adblock = require('./adblock');
 const capture = require('./capture');
 const diag = require('./diag');
 const film = require('./film');
 const media = require('./media');
+const perfmon = require('./perfmon');
+const { sanitize } = require('../src/lib/diag-lib');
 const updater = require('./updater');
 const { S, toWin } = require('./state');
 const { assertApp, fromApp, isWebUrl } = require('./security');
 
 const FILM_NAV = new Set(['back', 'forward', 'reload', 'stop', 'show', 'hide', 'close']);
 const DIAG_PER_SEC = 30; // pəncərə jurnalı doldurmasın
+const DIAG_SNAP_MAX = 256 * 1024; // saniyəlik media statistikası (JSON) — bundan böyüyü atılır
+const DIAG_EVENT_MAX = 4096;
+const DIAG_SAVE_MAX = 80e6;
 const FILM_INPUT_PER_SEC = 600; // siçan hərəkəti ekran tezliyi qədərdir (60–240/san); bundan çoxu sui-istifadədir
 
 // Saniyəlik sayğac: limiti keçən mesajlar sakitcə atılır
@@ -63,6 +70,58 @@ function registerIpc() {
   ipcMain.on('diag-log', (e, text) => {
     if (!fromApp(e) || typeof text !== 'string' || !diagBudget()) return;
     diag.log('R', text.slice(0, 400));
+  });
+  // Pəncərənin saniyəlik media/renderer statistikası (perfmon snapshot-a birləşdirir)
+  const snapBudget = rateLimit(4);
+  ipcMain.on('diag-snap', (e, part) => {
+    if (!fromApp(e) || !snapBudget() || !part || typeof part !== 'object' || Array.isArray(part)) return;
+    let size = 0;
+    try { size = JSON.stringify(part).length; } catch { return; }
+    if (size > DIAG_SNAP_MAX) return;
+    perfmon.setRenderer(part);
+  });
+  // Pəncərədən strukturlu hadisə (otaq, paylaşım, bağlantı vəziyyəti və s.)
+  const evBudget = rateLimit(DIAG_PER_SEC);
+  ipcMain.on('diag-event', (e, type, data) => {
+    if (!fromApp(e) || !evBudget() || typeof type !== 'string' || !/^[\w:.-]{1,60}$/.test(type)) return;
+    let ok = data === undefined;
+    try { ok = ok || JSON.stringify(data).length <= DIAG_EVENT_MAX; } catch {}
+    if (ok) diag.event('R', type, data);
+  });
+  // Tam yerli hesabat (main-də də təmizlənir; pəncərə otaq kodunu da çıxarır və partnyorunkunu birləşdirir)
+  ipcMain.handle('diag-report', async (e, maxSnapshots) => {
+    assertApp(e);
+    const n = Number.isInteger(maxSnapshots) && maxSnapshots >= 0 && maxSnapshots <= 1800 ? maxSnapshots : 1800;
+    const ab = adblock.state();
+    const kino = film.diagInfo();
+    const rep = await perfmon.report({ maxSnapshots: n, extra: { kino: { ...(kino || { open: false }), adblock: `${ab.enabled ? 'açıq' : 'bağlı'}${ab.ready ? '' : ' (filtrlər yüklənməyib)'}` }, lines: diag.lines() } });
+    return sanitize(rep);
+  });
+  ipcMain.handle('diag-live', async (e) => {
+    assertApp(e);
+    return sanitize(perfmon.live());
+  });
+  ipcMain.handle('diag-opts', (e, o) => {
+    assertApp(e);
+    if (!o || typeof o !== 'object' || typeof o.deep !== 'boolean' || typeof o.signIn !== 'boolean') throw new Error('bad opts');
+    media.setDiagOpts(o);
+    return { deep: perfmon.setDeep(o.deep), signIn: o.signIn };
+  });
+  ipcMain.handle('diag-ping', (e) => { assertApp(e); return Date.now(); });
+  // Hesabatı fayla saxla: yer və ad istifadəçi tərəfindən seçilir
+  ipcMain.handle('diag-save', async (e, kind, content) => {
+    assertApp(e);
+    if (!['json', 'txt'].includes(kind) || typeof content !== 'string' || content.length > DIAG_SAVE_MAX) throw new Error('bad report');
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const r = await dialog.showSaveDialog(S.win, {
+      title: 'Diaqnostika hesabatını saxla',
+      defaultPath: path.join(app.getPath('downloads'), `synpeer-diaq-${stamp}.${kind}`),
+      filters: [kind === 'json' ? { name: 'JSON', extensions: ['json'] } : { name: 'Mətn', extensions: ['txt'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    await fs.promises.writeFile(r.filePath, content, 'utf8');
+    diag.event('M', 'diag-saved', { kind, bytes: content.length });
+    return path.basename(r.filePath);
   });
   ipcMain.handle('diag-get', (e) => {
     assertApp(e);

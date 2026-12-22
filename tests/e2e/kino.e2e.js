@@ -361,14 +361,27 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     ok(/^Synpeer v\d+\.\d+\.\d+$/.test(await win.textContent('#appVersion')), `Versiya: "${await win.textContent('#appVersion')}"`);
     ok(await win.evaluate(() => el.updateCheckBtn.classList.contains('hidden')), 'Paketlənməmiş tətbiqdə "Yeniləməni yoxla" gizlidir');
     await win.click('#diagBtn');
-    await win.waitForFunction(() => el.diagBtnText.textContent.includes('Kopyalandı'), null, { timeout: 5000 });
+    await win.waitForSelector('#diagPanel:not(.hidden)', { timeout: 5000 });
+    for (const tab of ['hw', 'media', 'net', 'yt', 'app', 'peer']) {
+      await win.click(`#diagTabs [data-tab="${tab}"]`);
+      await win.waitForFunction(() => el.diagBody.querySelectorAll('dt').length > 0, null, { timeout: 5000 });
+    }
+    await win.click('#diagTabs [data-tab="yt"]');
+    await win.waitForFunction(() => /\d+x\d+/.test(el.diagBody.textContent), null, { timeout: 8000 });
+    ok(true, 'Paneldə 6 bölmə var; YouTube bölməsi Kino pleyerinin ölçüsünü göstərir');
+    await win.click('#diagCopy');
+    await win.waitForFunction(() => el.diagStatus.textContent.includes('Kopyalandı'), null, { timeout: 20000 });
     const rep = await app.evaluate(({ clipboard }) => clipboard.readText());
+    ok(['[1] Sistem', '[2] GPU', '[3–5] Media', '[6] WebRTC', '[7] Şəbəkə', '[8] YouTube', '[11] Electron', '[12] Otaq', 'Zaman xətti', 'Saniyəlik göstəricilər'].every((x) => rep.includes(x)), 'Tam hesabatda bütün bölmələr var');
+    ok(/Video\s+\d+x\d+/.test(rep) && /Kadrlar: cəmi \/ atılan/.test(rep), 'Hesabatda Kino pleyerinin statistikası var (ölçü, kadrlar)');
+    ok(/N\/A \(/.test(rep), 'Ölçülə bilməyənlər N/A (səbəb) kimi yazılır');
+    ok(/proses: (main|kino|gpu)/.test(rep), 'Electron prosesləri (CPU/RAM) hesabatdadır');
     require('fs').writeFileSync(`${SP}/diag-sample.txt`, rep);
     ok(/Versiya \d.*Electron \d.*Chrome \d/.test(rep) && /Kino: [a-z0-9.-]+:\d+, ölçü/.test(rep), 'Hesabatda versiya, Electron/Chrome və Kino saytı var');
     ok(/ M .*Synpeer/.test(rep) && / R status:/.test(rep) && / K /.test(rep), 'Jurnalda tətbiq (M), pəncərə (R) və Kino (K) sətirləri var');
     ok(!rep.includes(ROOM) && !rep.includes('/player/') && !rep.includes('gizli-mesaj'), 'Otaq kodu, tam URL və çat mətni hesabatda yoxdur');
     console.log('INFO diag', rep.split('\n').length, 'sətir');
-    await win.click('#settingsBtn');
+    await win.click('#diagClose');
   });
 
   await t('yeniləmə bildirişi', async () => {

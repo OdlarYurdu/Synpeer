@@ -69,6 +69,8 @@ async function join() {
     applyMicEnabled();
 
     S.inRoom = true;
+    S.joinAt = Date.now();
+    dEvent('room-join', { cam: S.camOn, mic: S.micOn });
     el.previewVideo.srcObject = null;
     if (!isDesktop) history.replaceState(null, '', `?room=${encodeURIComponent(room)}`);
     el.lobby.classList.add('hidden');

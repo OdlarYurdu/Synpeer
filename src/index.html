@@ -255,8 +255,8 @@
                 <span id="appVersion" class="sp-ver">Synpeer</span>
                 <button id="updateCheckBtn" class="btn ghost sm hidden" type="button">Yeniləməni yoxla</button>
               </div>
-              <button id="diagBtn" class="btn ghost sm" type="button"><svg class="i"><use href="#i-copy"/></svg><span id="diagBtnText">Diaqnostikanı kopyala</span></button>
-              <small class="sp-note">Problem olanda kopyala və göndər: bağlantı/Kino jurnalı və sistem məlumatı. Çat mesajları, otaq kodu və sayt ünvanları (yalnız domen) yoxdur.</small>
+              <button id="diagBtn" class="btn ghost sm" type="button"><svg class="i"><use href="#i-sliders"/></svg><span id="diagBtnText">Diaqnostika paneli</span></button>
+              <small class="sp-note">Canlı göstəricilər (GPU, FPS, şəbəkə, YouTube) və hesabat (JSON/TXT). Çat mesajları, otaq kodu, IP və sayt ünvanları (yalnız domen) yoxdur.</small>
             </div>
           </div>
           <button id="camsToggle" class="icon-btn ghost" type="button" aria-pressed="true" title="Kameraları göstər/gizlət (K)" aria-label="Kameraları göstər/gizlət">
@@ -431,10 +431,52 @@
     </div>
   </div>
 
+  <div id="diagPanel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
+    <div class="modal-card wide diag-card">
+      <div class="modal-head">
+        <h2 id="diagTitle">Diaqnostika</h2>
+        <button id="diagClose" class="icon-btn ghost" type="button" aria-label="Bağla"><svg class="i"><use href="#i-x"/></svg></button>
+      </div>
+      <div id="diagTabs" class="diag-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="hw">Aparat</button>
+        <button type="button" role="tab" data-tab="media">Media</button>
+        <button type="button" role="tab" data-tab="net">Şəbəkə</button>
+        <button type="button" role="tab" data-tab="yt">YouTube</button>
+        <button type="button" role="tab" data-tab="app">Electron</button>
+        <button type="button" role="tab" data-tab="peer">Partnyor</button>
+      </div>
+      <div id="diagBody" class="diag-body" role="tabpanel"></div>
+      <div class="diag-opts">
+        <label class="switch"><input id="diagDeep" type="checkbox" checked /><i></i><span>Tam diaqnostika <small>Windows GPU sayğacları, nvidia-smi, Wi-Fi</small></span></label>
+        <label class="switch"><input id="diagSignIn" type="checkbox" /><i></i><span>Google girişini yoxla <small>yalnız "girilib/girilməyib", e-poçt yox</small></span></label>
+      </div>
+      <div class="modal-actions diag-actions">
+        <button id="diagPeer" class="btn ghost sm" type="button">Partnyordan da al</button>
+        <button id="diagJson" class="btn ghost sm" type="button">JSON saxla</button>
+        <button id="diagTxt" class="btn ghost sm" type="button">TXT saxla</button>
+        <button id="diagCopy" class="btn primary sm" type="button">TXT kopyala</button>
+      </div>
+      <small id="diagStatus" class="diag-status" aria-live="polite"></small>
+    </div>
+  </div>
+
+  <div id="diagConsent" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="diagConsentTitle">
+    <div class="modal-card narrow">
+      <div class="modal-head"><h2 id="diagConsentTitle">Diaqnostika sorğusu</h2></div>
+      <p id="diagConsentText"></p>
+      <div class="modal-actions diag-consent-actions">
+        <button id="diagConsentNo" class="btn ghost" type="button">İmtina</button>
+        <button id="diagConsentAlways" class="btn ghost" type="button">Bu sessiyada həmişə</button>
+        <button id="diagConsentYes" class="btn primary" type="button">Göndər</button>
+      </div>
+    </div>
+  </div>
+
   <script src="vendor/peerjs.min.js"></script>
   <script src="vendor/nostr-crypto.min.js"></script>
   <script src="signal.js"></script>
   <!-- Renderer: ardıcıllıq vacibdir (bax src/js/core.js) -->
+  <script src="lib/diag-lib.js"></script>
   <script src="js/core.js"></script>
   <script src="js/look.js"></script>
   <script src="js/local-media.js"></script>
@@ -447,11 +489,13 @@
   <script src="js/player.js"></script>
   <script src="js/devices.js"></script>
   <script src="js/stats.js"></script>
+  <script src="js/diag-media.js"></script>
   <script src="js/reactions.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/controls.js"></script>
   <script src="js/system.js"></script>
+  <script src="js/diag-ui.js"></script>
   <script src="js/boot.js"></script>
 </body>
 </html>

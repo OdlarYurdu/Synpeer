@@ -15,21 +15,24 @@ function newPeer(id) {
   const opts = { debug: 0, ...(window.WPSignal ? window.WPSignal.peerOptions() : {}) };
   window.WPSignal?.setRoom(S.room);
   // Qonaq da öz ID-sini özü seçir (ehtiyat kanalda serverdən ID almaq mümkün deyil)
+  const createdAt = Date.now();
   const p = new Peer(id || `${ID_PREFIX}${S.room}-g${Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, '') || 'x'}`, opts);
   p._opened = false;
   // Zəif Wi-Fi / IPv6 problemində WebSocket nə açılır, nə xəta verir — "ilişib qalmasın"
   p._openTimer = setTimeout(() => {
     if (p !== S.peer || p._opened || p.destroyed || S.leaving) return;
     console.warn('peer open timeout');
+    dEvent('signal-timeout');
     setStatus('Server cavab vermir, yenidən cəhd…', 'warn');
     teardownPeer();
     scheduleRetry(backoff());
   }, PEER_OPEN_TIMEOUT);
-  p.on('open', () => clearTimeout(p._openTimer));
+  p.on('open', () => { clearTimeout(p._openTimer); dEvent('signal-open', { ms: Date.now() - createdAt, host: !!id }); });
   p.on('close', () => clearTimeout(p._openTimer));
   p.on('call', (c) => p === S.peer && onIncomingCall(c));
   p.on('disconnected', () => {
     if (p !== S.peer || p.destroyed || S.leaving) return;
+    dEvent('signal-disconnected', { p2p: !!S.conn?.open });
     if (S.conn?.open) {
       // Film davam edir — yalnız signaling serverə yenidən qoşuluruq (geri çəkilmə ilə)
       clearTimeout(S.reconnectTimer);
@@ -99,6 +102,7 @@ function becomeGuest() {
 
 function onPeerError(err) {
   console.warn('peer error:', err.type, err.message);
+  dEvent('signal-error', err.type);
   if (err.type === 'browser-incompatible') return setStatus('Bu brauzer WebRTC dəstəkləmir', 'err');
   if (S.conn?.open) return; // P2P işləyir — toxunmuruq
   setStatus('Serverə qoşulmaq olmur, yenidən cəhd…', 'warn');

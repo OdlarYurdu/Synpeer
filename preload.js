@@ -9,6 +9,14 @@ contextBridge.exposeInMainWorld('desktop', {
   diag: {
     log: (text) => ipcRenderer.send('diag-log', String(text).slice(0, 400)),
     get: () => ipcRenderer.invoke('diag-get'),
+    // Tam diaqnostika: saniyəlik media statistikası, hadisələr, hesabat, saxlama
+    snap: (part) => ipcRenderer.send('diag-snap', part),
+    event: (type, data) => ipcRenderer.send('diag-event', String(type), data),
+    report: (maxSnapshots) => ipcRenderer.invoke('diag-report', Number.isInteger(maxSnapshots) ? maxSnapshots : undefined),
+    live: () => ipcRenderer.invoke('diag-live'),
+    opts: (o) => ipcRenderer.invoke('diag-opts', { deep: o?.deep === true, signIn: o?.signIn === true }),
+    ping: () => ipcRenderer.invoke('diag-ping'),
+    save: (kind, content) => ipcRenderer.invoke('diag-save', String(kind), String(content)),
   },
   update: {
     state: () => ipcRenderer.invoke('update-state'),

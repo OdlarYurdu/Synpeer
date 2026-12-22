@@ -44,6 +44,7 @@ function setupShare(stream, wantAudio, film = false) {
   S.lowQ = 0;
   S.lowQWarned = false;
   const v = stream.getVideoTracks()[0];
+  DM.captureStart(stream, film);
   if (v) {
     v.contentHint = 'motion'; // film: kəskinlikdən çox axıcılıq vacibdir
     v.onended = () => S.screenStream === stream && stopShare();
@@ -70,6 +71,7 @@ function stopShare(notify = true, closeFilm = true) {
     setFilmKeys(false);
     if (closeFilm && hasFilm) window.desktop.film.nav('close').catch(() => {});
   }
+  dEvent('share-stop', { sec: Math.round((Date.now() - S.shareStartedAt) / 1000), film: S.filmShare });
   const out = S.screenOut;
   S.screenOut = null;
   if (notify) send({ type: 'screen-stop', id: out?.connectionId });

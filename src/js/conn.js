@@ -37,6 +37,7 @@ function setupConn(conn) {
     if (S.conn !== conn) return;
     clearTimeout(S.connectTimer);
     S.lastSeen = Date.now();
+    dEvent('conn-open', { role: S.role, ms: Date.now() - S.connStartedAt });
     startHeartbeat(conn);
     if (S.role === 'guest') {
       send({ type: 'hello', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token: getToken() });
@@ -76,6 +77,8 @@ function startHeartbeat(conn) {
 function onConnClosed(conn) {
   if (S.conn !== conn) return;
   const wasAdmitted = S.admitted;
+  dEvent('peer-left', { admitted: wasAdmitted, sec: S.peerJoinedAt ? Math.round((Date.now() - S.peerJoinedAt) / 1000) : null });
+  if (wasAdmitted) S.peerLeftAt = Date.now();
   closeConn();
   if (S.leaving) return;
   if (wasAdmitted) { sys(`${S.peerName} otaqdan çıxdı.`); Sound.play('leave'); }
@@ -88,6 +91,7 @@ function onConnClosed(conn) {
 }
 
 function closeConn() {
+  diagPeerGone(); // razılıq və gözləyən sorğular bu partnyora aid idi
   clearTimeout(S.connectTimer);
   clearInterval(S.hbTimer);
   const c = S.conn;
@@ -105,12 +109,15 @@ function closeConn() {
 }
 
 function send(msg) {
-  if (S.conn?.open) S.conn.send(msg);
+  if (!S.conn?.open) return;
+  S.conn.send(msg);
+  if (msg?.type) DM.msgOut[msg.type] = (DM.msgOut[msg.type] || 0) + 1;
 }
 const micLive = () => S.micOn && S.hasMicDevice;
 
 function onData(d) {
   if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
+  if (/^[\w-]{1,20}$/.test(d.type) && (Object.hasOwn(DM.msgIn, d.type) || Object.keys(DM.msgIn).length < 60)) DM.msgIn[d.type] = (DM.msgIn[d.type] || 0) + 1;
   switch (d.type) {
     case 'ping':
       return;
@@ -181,6 +188,7 @@ function onData(d) {
   }
 
   if (!S.admitted) return; // aşağıdakılar yalnız təsdiqlənmiş partnyordan
+  if (d.type.startsWith('diag-')) return onDiagMsg(d);
   switch (d.type) {
     case 'chat':
       if (typeof d.text !== 'string') return;
@@ -285,10 +293,19 @@ function admit() {
   let token = getToken();
   if (!token) { token = randomHex(16); setToken(token); }
   send({ type: 'welcome', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token });
+  // Diaqnostika: iki tərəfin hesabatını birləşdirmək üçün anonim sessiya identifikatoru (otaq kodu deyil)
+  S.diagSid = randomHex(8);
+  send({ type: 'diag-sid', sid: S.diagSid });
   onPartnerJoined();
 }
 
 function onPartnerJoined() {
+  diagPeerNew();
+  const now = Date.now();
+  dEvent('peer-joined', { role: S.role, sinceJoinMs: S.joinAt ? now - S.joinAt : null, recoveryMs: S.peerLeftAt ? now - S.peerLeftAt : null });
+  S.peerJoinedAt = now;
+  S.peerLeftAt = 0;
+  S.joinAt = 0;
   setStatus(`${S.peerName} ilə bağlıdır`, 'ok');
   sys(`${S.peerName} otağa qoşuldu 💜`);
   addRecent(S.room, S.peerName);

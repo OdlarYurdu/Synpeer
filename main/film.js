@@ -4,6 +4,7 @@ const { app, BrowserWindow, session, screen } = require('electron');
 const adblock = require('./adblock');
 const diag = require('./diag');
 const media = require('./media');
+const perfmon = require('./perfmon');
 const { FILM_GUARD, ICON } = require('./paths');
 const { S, filmAlive, winAlive, toWin } = require('./state');
 
@@ -158,6 +159,8 @@ function ensureFilm() {
   });
   S.film = film;
   film.setMenuBarVisibility(false);
+  perfmon.attachWindow(film, 'kino');
+  diag.event('K', 'kino-open');
   const wc = film.webContents;
   // Səhifə yüklənərkən icra olunan skriptlər (reklam bloklayıcı, ölçü yoxlaması) 'did-stop-loading'-i gözləyir —
   // ağır saytda (YouTube) 10-dan çox ola bilər, bu sızma deyil
@@ -175,6 +178,7 @@ function ensureFilm() {
   // Pəncərəni bağlamaq = Kino-nu bağlamaq (paylaşım da dayanır)
   film.on('closed', () => {
     S.film = null;
+    diag.event('K', 'kino-closed');
     clearInterval(vpTimer);
     vpTimer = null;
     media.stopMediaPoll();

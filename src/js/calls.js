@@ -92,6 +92,7 @@ function onIncomingCall(call) {
     });
     call.on('error', (e) => console.warn('screen in:', e));
     call.answer(undefined, { sdpTransform: screenSdp });
+    dEvent('screen-in-start');
     sys(`${S.peerName} ekranını paylaşır 🎬`);
   } else {
     if (S.camCall) { const old = S.camCall; S.camCall = null; old.close(); }
