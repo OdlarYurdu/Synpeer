@@ -134,6 +134,7 @@ if (hasFilm) {
   window.desktop.film.onMedia((st) => {
     if (!mediaLocal()) { if (M.st && !mediaRemote()) setMedia(null); return; }
     setMedia(st);
+    if (st?.ok) filmFpsSync(st.fps);
     send({ type: 'fm', ok: !!st?.ok, t: st?.t, d: st?.d, p: !!st?.paused });
   });
   // Video ilişəndə (YouTube "Something went wrong") Kino səhifəni özü yeniləyib eyni yerdən davam edir

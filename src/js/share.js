@@ -44,7 +44,7 @@ async function captureDisplay(wantAudio, fromPicker, film = false) {
       hold = await filmHoldStart();
       await window.desktop.film.select(); // seçim tutmadan dərhal əvvəl: gözləyərkən başqa mənbə seçilə bilərdi
       const [w, h] = filmHD ? [1920, 1080] : [1600, 900];
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: shareFps() } }, audio });
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }, audio });
       setupShare(stream, true, true);
       S.filmHold = hold;
       return true;
@@ -72,6 +72,7 @@ function setupShare(stream, wantAudio, film = false) {
   if (S.screenStream) stopShare(true, !film); // yeni Kino paylaşımı köhnəni əvəz edirsə, Kino-nu bağlama
   S.screenStream = stream;
   S.filmShare = film;
+  Q.filmFps = 30;
   S.shareStartedAt = Date.now();
   Q.warned = false;
   const v = stream.getVideoTracks()[0];

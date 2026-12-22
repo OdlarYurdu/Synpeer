@@ -272,3 +272,107 @@ test('perfmon: sayğaclar davamlı deyil — paylaşımda qısa nümunə, dəqiq
     assert.strictEqual(perfmon.probe('x'), false);
   } finally { Date.now = real; perfmon.setDeep(false); }
 });
+
+// ---------- Kino pleyerinin ölçmələri: videonun kadr sürəti və təkrarlanan donma ----------
+const REAL = require('../fixtures/player-stats.json');
+const rows = (k) => REAL[k].map(([sec, vid, t, total, dropped, seeking, ahead, maxGapMs, paused, rate]) => ({ sec, vid, t, total, dropped, seeking, ahead, maxGapMs, paused: !!paused, rate }));
+const series = (fps, n, o = {}) => Array.from({ length: n }, (_, i) => ({ vid: 1, t: i * 2, total: i * 2 * fps, dropped: 0, seeking: 0, ahead: 30, maxGapMs: 40, paused: false, rate: 1, ...o }));
+
+test('real ölçmə: 30 FPS-lik film donanda da 60 sayılmır; donma AMD-də tapılır, RTX-də tapılmır', () => {
+  for (const k of ['amd', 'rtx']) { const w = Ql.fpsWatch(); for (const s of rows(k)) assert.strictEqual(w.push(s), 30, `${k} ${s.sec}`); }
+  const first = (k) => { const w = Ql.freezeWatch(); return rows(k).find((s) => w.push(s, s.sec * 1000))?.sec ?? null; };
+  const at = first('amd');
+  assert.ok(at !== null && at < 60, `AMD: ${at} san`);
+  assert.strictEqual(first('rtx'), null);
+});
+
+test('fpsWatch: 24/25/30 → 30, 48/50/60 → 60; pauza və sarıma pozmur; yeni video sıfırdan ölçülür', () => {
+  for (const [f, want] of [[23.976, 30], [25, 30], [30, 30], [48, 60], [50, 60], [59.94, 60]]) {
+    const w = Ql.fpsWatch(); series(f, 8).forEach((s) => w.push(s)); assert.strictEqual(w.fps, want, `${f}`);
+  }
+  const w = Ql.fpsWatch();
+  series(60, 3).forEach((s) => w.push(s));
+  assert.strictEqual(w.fps, 30, 'iki müqayisə hələ azdır');
+  series(60, 6).forEach((s) => w.push(s));
+  assert.strictEqual(w.fps, 60);
+  w.push({ ...series(60, 1)[0], t: 500, total: 900, seeking: 1 }); w.push(null);
+  assert.strictEqual(w.fps, 60);
+  series(30, 5, { vid: 2 }).forEach((s) => w.push(s));
+  assert.strictEqual(w.fps, 60, 'yeni video hələ ölçülür');
+  series(30, 7, { vid: 2 }).forEach((s) => w.push(s));
+  assert.strictEqual(w.fps, 30);
+  const x2 = Ql.fpsWatch(); series(30, 8, { rate: 2 }).forEach((s) => x2.push(s));
+  assert.strictEqual(x2.fps, 60, '2x sürətlə 30 FPS-lik video ekranda 60-dır');
+});
+
+test('freezeWatch: internet kəsilməsi, sarıma və pauza donma sayılmır; köhnə donmalar unudulur', () => {
+  const go = (o, step = 2000) => { const w = Ql.freezeWatch(); return series(30, 12, { maxGapMs: 900, ...o }).some((s, i) => w.push({ ...s, ...(o.f?.(i)) }, i * step)); };
+  assert.strictEqual(go({}), true);
+  assert.strictEqual(go({ ahead: 0.5 }), false, 'bufer boşdur: internet');
+  assert.strictEqual(go({ f: (i) => ({ seeking: i }) }), false);
+  assert.strictEqual(go({ paused: true }), false);
+  assert.strictEqual(go({}, 25000), false, '60 saniyədə 4-dən az');
+});
+
+test('gpu.suggest: yalnız Windows, elektrikdə, standart seçimdə və həqiqətən güclü, işlək ikinci kart olanda', () => {
+  const gpu = require('../../main/gpu');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'syn-gpu-'));
+  const amd = { name: 'AMD Radeon(TM) Graphics', status: 'OK', errCode: 0, vramMB: 512, chromiumActive: true };
+  const rtx = { name: 'NVIDIA GeForce RTX 5060 Laptop GPU', status: 'OK', errCode: 0, vramMB: 8151, chromiumActive: false };
+  const s = (g, bat = false, pl = 'win32') => gpu.suggest(g, bat, pl);
+  try {
+    gpu.init(dir, 'win32');
+    assert.strictEqual(s([amd, rtx]), rtx.name);
+    assert.strictEqual(s([amd, rtx], true), null, 'batareya');
+    assert.strictEqual(s([amd, rtx], false, 'linux'), null);
+    assert.strictEqual(s([amd]), null);
+    assert.strictEqual(s([{ ...amd, chromiumActive: false }, { ...rtx, chromiumActive: true }]), null, 'güclü kart onsuz da işləyir');
+    assert.strictEqual(s([amd, { ...rtx, errCode: 22 }]), null, 'söndürülmüş kart');
+    assert.strictEqual(s([amd, { ...rtx, vramMB: 1024 }]), null, 'zəif ikinci kart');
+    for (const bad of [null, undefined, {}, []]) assert.strictEqual(s(bad), null);
+    gpu.setMode('auto');
+    assert.strictEqual(s([amd, rtx]), null, 'artıq seçilib');
+    gpu.init(dir, 'win32');
+    gpu.report({ enc: false, dec: true });
+    gpu.setMode('default');
+    assert.strictEqual(s([amd, rtx]), null, 'problem çıxmış kart açar söndürüləndən sonra da təklif olunmur');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('freezeWatch: yarımçıq internet, +10 san basmaq və saniyədə 1 kadrlıq video donma sayılmır', () => {
+  const hit = (list) => { const w = Ql.freezeWatch(); return list.findIndex((s, i) => w.push(s, i * 2000)); };
+  const base = series(30, 40);
+  // hər 8 saniyədən bir bufer bitir, növbəti ölçməyə qədər yenidən dolur
+  assert.strictEqual(hit(base.map((s, i) => ({ ...s, ahead: i % 4 === 2 ? 0.4 : 4.5, maxGapMs: i % 4 === 3 ? 1500 : 40 }))), -1, 'internet');
+  // sarımanın ilk kadrı növbəti ölçmədən sonra gəlir: boşluq sarımanındır
+  assert.strictEqual(hit(base.map((s, i) => ({ ...s, seeking: Math.floor(i / 3), t: s.t + Math.floor(i / 3) * 10, ahead: i % 3 === 0 ? 0.2 : 20, maxGapMs: i % 3 === 1 ? 900 : 40 }))), -1, 'sarıma');
+  assert.strictEqual(hit(series(1, 40, { maxGapMs: 1000 })), -1, 'şəkilli musiqi videosu');
+  assert.ok(hit(series(24, 40, { maxGapMs: 900 })) > 0, 'əsl donma tapılır');
+});
+
+test('fpsWatch: 60 FPS-lik video zəif kartda donanda 60 ↔ 30 tullanmır (real AMD ölçməsi, kadrlar 2 qat)', () => {
+  const w = Ql.fpsWatch();
+  const got = rows('amd').map((s) => w.push({ ...s, total: s.total * 2 }));
+  assert.ok(got.indexOf(60) >= 0 && got.indexOf(60) < 8);
+  assert.ok(got.slice(got.indexOf(60)).every((f) => f === 60));
+  // 60 FPS-lik videodan 30 FPS-lik filmə keçid, kompüter hər 8 saniyədən bir kadr itirir: yenə 30-a qayıdır
+  const x = Ql.fpsWatch();
+  series(60, 8).forEach((s) => x.push(s));
+  assert.strictEqual(x.fps, 60);
+  series(30, 15, { vid: 2 }).forEach((s, i) => x.push({ ...s, dropped: Math.floor(i / 4) * 10 }));
+  assert.strictEqual(x.fps, 30);
+});
+
+test('reindex: yalnız kadr sürəti dəyişəndə tapılmış pillə qalır', () => {
+  const l30 = Ql.ladder(1920, 1080, 30), l60 = Ql.ladder(1920, 1080, 60);
+  const go = (from, i, to, o) => { const r = Ql.reindex(to, from[i], { index: i, start: 0, hw: true, fpsOnly: true, ...o }); return [Math.round(to[r].h), to[r].fps]; };
+  assert.deepStrictEqual(go(l30, 0, l60), [1080, 60], 'ən yuxarı → 60');
+  assert.deepStrictEqual(go(l60, 0, l30), [1080, 30]);
+  assert.deepStrictEqual(go(l60, 1, l30), [1080, 30]);
+  assert.deepStrictEqual(go(l30, 2, l60), [720, 30], 'azaldılmış pillə qalır');
+  assert.deepStrictEqual(go(l30, 0, l60, { hw: false, start: 2 }), [1080, 30], 'zəif kompüter 900p-yə düşmür');
+  assert.deepStrictEqual(go(l60, 1, l30, { hw: false, start: 1 }), [1080, 30]);
+  // Pəncərənin ölçüsü dəyişəndə əvvəlki qayda: hündürlük saxlanılır, başlanğıcdan yuxarı qalxmır
+  assert.strictEqual(Ql.reindex(l30, l30[2], { index: 2, start: 0, hw: true }), 2);
+  assert.strictEqual(Ql.reindex(l30, l30[0], { index: 0, start: 1, hw: false }), 1);
+});

@@ -3,8 +3,26 @@
 // Partnyorun dekoderi çatdırmırsa, o tərəf bunu 'vq' mesajı ilə bildirir (yalnız iki ədəd: alınan və açılan fps).
 'use strict';
 
-const Q = { ctl: null, pc: null, base: null, key: '', film: false, rx: null, rxAt: 0, why: null, lowSince: 0, warned: false, changes: 0, busy: false };
-const shareFps = () => (store.get('wp-fps') === '60' ? 60 : 30);
+const Q = { ctl: null, pc: null, base: null, key: '', film: false, rx: null, rxAt: 0, why: null, lowSince: 0, warned: false, changes: 0, busy: false, filmFps: 30, fpsBusy: false };
+const shareFps = () => (store.get('wp-fps') === '60' ? 60 : 30); // istifadəçinin icazə verdiyi ən çox
+const captureFps = (film = S.filmShare) => (film ? Q.filmFps : shareFps());
+
+// Kino 30 FPS ilə tutulur; 60 yalnız istifadəçi icazə veribsə və videonun özü 60 FPS-dirsə (main/media.js ölçür).
+// Tutmanın sürəti paylaşım dayanmadan dəyişir.
+async function filmFpsSync(videoFps) {
+  const track = S.filmShare && S.screenStream?.getVideoTracks()[0];
+  const want = videoFps === 60 ? shareFps() : 30;
+  if (!track || Q.fpsBusy || want === Q.filmFps) return;
+  Q.fpsBusy = true;
+  try {
+    await track.applyConstraints({ ...track.getConstraints(), frameRate: { ideal: want, max: want } });
+    if (S.screenStream?.getVideoTracks()[0] !== track) return; // bu arada paylaşım dəyişib
+    Q.filmFps = want;
+    if (DM.capture) DM.capture.targetFps = want;
+    dEvent('film-fps', { fps: want });
+    if (Q.pc && Q.base) qualityLadder(Q.base.w, Q.base.h, true);
+  } catch (e) { dEvent('film-fps', { failed: e.name }); } finally { Q.fpsBusy = false; }
+}
 
 function qualityStart(pc) {
   if (Q.pc === pc) return;
@@ -14,14 +32,14 @@ function qualityStart(pc) {
 }
 function qualityStop() { Q.ctl = Q.pc = Q.base = null; Q.key = ''; }
 
-function qualityLadder(w, h) {
-  const cur = Q.ctl?.rung;
+function qualityLadder(w, h, fpsOnly = false) {
+  const cur = Q.ctl?.rung, index = Q.ctl?.index;
   Q.base = { w, h };
   Q.key = `${w}x${h}`;
-  const rungs = QualityLib.ladder(w, h, shareFps());
+  const rungs = QualityLib.ladder(w, h, captureFps());
   let i = QualityLib.startIndex(rungs, { hw: preferH264, cores: navigator.hardwareConcurrency });
-  // Paylaşılan pəncərə ölçüsünü dəyişib: tapılmış pillə (hündürlük) saxlanılır
-  if (cur) { const k = rungs.findIndex((r) => r.h <= cur.h * 1.05 && r.fps <= cur.fps); if (k > i) i = k; }
+  // Paylaşılan pəncərə ölçüsünü və ya film kadr sürətini dəyişib: tapılmış pillə (hündürlük) saxlanılır
+  if (cur) i = QualityLib.reindex(rungs, cur, { index, start: i, hw: preferH264, fpsOnly });
   Q.ctl = QualityLib.controller(rungs, i);
   qualityApply();
 }

@@ -709,7 +709,10 @@ body.idle .room.bars-row .media-bar { transform: translateY(14px); }
 .update-bar > .i { width: 17px; height: 17px; color: var(--accent-text); }
 .update-bar .icon-btn.sm { width: 30px; height: 30px; }
 /* Otaqda yuxarıda Kino ünvan paneli var → aşağıda, idarə panelinin üstündə */
-body:has(#room:not(.hidden)) .update-bar { top: auto; bottom: 92px; }
+body:has(#room:not(.hidden)) .update-bar { top: auto; bottom: 92px; -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: color-mix(in srgb, var(--surface-solid) 94%, transparent); }
+#updateBar:not(.hidden) + #gpuBar { top: 72px; }
+body:has(#room:not(.hidden)) #updateBar:not(.hidden) + #gpuBar { top: auto; bottom: 150px; }
 
 /* ---------- Diaqnostika paneli ---------- */
 .diag-card { gap: 12px; }

@@ -2,7 +2,10 @@
 'use strict';
 const diag = require('./diag');
 const perfmon = require('./perfmon');
+const gpu = require('./gpu');
+const sysinfo = require('./sysinfo');
 const { NA } = require('../src/lib/diag-lib');
+const QualityLib = require('../src/lib/quality-lib');
 const { S, filmAlive, toWin } = require('./state');
 
 // ---------------------------------------------------------------------------
@@ -92,7 +95,7 @@ async function filmMedia(action, value = 0, rescan = false) {
 // Pəncərəyə yalnız lazım olan sahələr gedir (daxili xəta/ilişmə işarələri yox)
 function publicMedia(st) {
   if (!st || !st.ok || st.t === null || st.t === undefined) return { ok: false };
-  return { ok: true, t: st.t, d: st.d, paused: st.paused, ended: st.ended };
+  return { ok: true, t: st.t, d: st.d, paused: st.paused, ended: st.ended, fps: watch.fps.fps };
 }
 
 // ---------------------------------------------------------------------------
@@ -184,6 +187,18 @@ function cleanStats(r) {
   return out;
 }
 let statsBusy = false;
+// Videonun kadr sürəti (tutma ona uyğunlaşır) və təkrarlanan donma (ikinci, güclü videokart təklif olunur)
+const watch = { fps: QualityLib.fpsWatch(), freeze: QualityLib.freezeWatch(), told: false };
+function watchReset() { watch.fps = QualityLib.fpsWatch(); watch.freeze = QualityLib.freezeWatch(); }
+function watchStats(s) {
+  watch.fps.push(s);
+  if (!watch.freeze.push(s, Date.now()) || watch.told) return;
+  const name = gpu.suggest(sysinfo.cached()?.gpus);
+  if (!name) return;
+  watch.told = true; // bir açılışda bir dəfə
+  diag.event('M', 'gpu-suggest', { name });
+  toWin('gpu-suggest', { name });
+}
 async function pollStats() {
   const frame = mediaFrame && !mediaFrame.isDestroyed?.() && mediaFrame.detached !== true ? mediaFrame : null;
   if (!frame) { perfmon.setYt(null); return; }
@@ -192,7 +207,9 @@ async function pollStats() {
   let timer;
   try {
     const late = new Promise((_r, rej) => { timer = setTimeout(() => rej(new Error('səhifə 3 san cavab vermədi')), 3000); });
-    perfmon.setYt(cleanStats(await Promise.race([frame.executeJavaScript(statsScript(diagOpts.signIn)), late])));
+    const s = cleanStats(await Promise.race([frame.executeJavaScript(statsScript(diagOpts.signIn)), late]));
+    perfmon.setYt(s);
+    watchStats(s);
   } catch (e) { perfmon.setYt(NA('failed', String(e?.message || e).slice(0, 120))); } finally { clearTimeout(timer); statsBusy = false; }
 }
 
@@ -347,6 +364,7 @@ let mediaBusy = false;
 function startMediaPoll() {
   if (mediaTimer) return;
   healReset();
+  watchReset();
   heal.tries = [];
   heal.gaveUp = false;
   mediaTimer = setInterval(async () => {

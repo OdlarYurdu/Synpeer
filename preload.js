@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('desktop', {
     ping: () => ipcRenderer.invoke('diag-ping'),
     gpuReport: (enc, dec) => ipcRenderer.invoke('gpu-report', enc === true, dec === true),
     gpuMode: (mode) => ipcRenderer.invoke('gpu-mode', String(mode)),
+    gpuBoost: () => ipcRenderer.invoke('gpu-boost'),
+    onGpuSuggest: (cb) => { ipcRenderer.on('gpu-suggest', (_e, g) => cb(g)); },
     save: (kind, content) => ipcRenderer.invoke('diag-save', String(kind), String(content)),
   },
   update: {

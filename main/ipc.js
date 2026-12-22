@@ -112,6 +112,15 @@ function registerIpc() {
     return gpu.report({ enc, dec });
   });
   ipcMain.handle('gpu-mode', (e, mode) => { assertApp(e); return gpu.setMode(mode); });
+  // Donma təklifi qəbul olundu: güclü kart seçilir və Synpeer yenidən açılır (yüklənmiş yeniləmə varsa, o da quraşdırılır)
+  ipcMain.handle('gpu-boost', (e) => {
+    assertApp(e);
+    gpu.setMode('auto');
+    if (updater.install()) return true;
+    app.relaunch();
+    setImmediate(() => app.quit());
+    return true;
+  });
   ipcMain.handle('diag-opts', (e, o) => {
     assertApp(e);
     if (!o || typeof o !== 'object' || typeof o.deep !== 'boolean' || typeof o.signIn !== 'boolean') throw new Error('bad opts');

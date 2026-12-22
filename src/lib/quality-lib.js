@@ -36,6 +36,14 @@
     return i < 0 ? 0 : i;
   }
 
+  // Pillələr yenidən qurulub (cur — indiki pillə, index — onun yeri): harada davam etmək. Tapılmış hündürlük saxlanılır.
+  // fpsOnly: yalnız kadr sürəti dəyişib — ölçü heç düşmür, aparat kodlayıcısı ilə ən yuxarıda idisə, 60-a birbaşa keçir
+  function reindex(rungs, cur, { index, start, hw, fpsOnly = false }) {
+    const k = rungs.findIndex((r) => r.h <= cur.h * 1.05 && r.fps <= cur.fps);
+    if (fpsOnly) return index === 0 && hw ? 0 : Math.max(0, k);
+    return Math.max(start, k);
+  }
+
   // Bir saniyəlik ölçmənin qiyməti. Səbəb: capture yoxdur (idle) | capture | cpu | network | receiver
   // m: { cap, sent, encMs, avail, limit, playing, rx: { recv, dec } }; playing — Kino-da film həqiqətən oynayır
   function judge(m, rung) {
@@ -165,5 +173,55 @@
       return h.length ? head + [...h, ...pts.filter((pt) => !h.includes(pt))].join(' ') : all;
     });
   }
-  return { STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
+  // ---------- Kino pleyerinin 2 saniyəlik ölçmələri (main/media.js) ----------
+  // s: { vid, t, total, dropped, seeking, ahead, maxGapMs, paused, rate }. Başqa video, sarıma, pauza və ya
+  // sıfırlanmış sayğac (YouTube keyfiyyəti dəyişəndə) müqayisə olunmur.
+  const comparable = (p, s) => !!p && !!s && p.vid === s.vid && !p.paused && !s.paused && p.seeking === s.seeking
+    && s.total >= p.total && s.dropped >= p.dropped && s.t > p.t;
+  const rateOf = (p, s) => ((s.total - p.total) / (s.t - p.t)) * (s.rate > 0 ? s.rate : 1);
+  const FREEZE = { drops: 5, gapMs: 350, ahead: 3, count: 4, windowMs: 60000 };
+  // Kadr itib. Uzun fasilə yalnız adi videoda donmadır (saniyədə 1 kadrlıq musiqi videosunda normaldır)
+  const lost = (p, s) => s.dropped - p.dropped >= FREEZE.drops || (s.maxGapMs >= FREEZE.gapMs && rateOf(p, s) >= 5);
+  const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+
+  // Videonun öz kadr sürəti: açılan kadr / video vaxtı. 30 FPS-lik filmi saniyədə 60 dəfə tutmaq videokarta boş yükdür.
+  // Donandan sonra kadrlar yığın halında açılır, ona görə tək ölçməyə yox, ortancaya baxılır; 30-a düşməyə isə yalnız
+  // itkisiz ölçmələr qərar verir (donanda kadr azlığı videonun yox, kompüterindir).
+  function fpsWatch() {
+    let prev = null, list = [], fps = 30;
+    return {
+      get fps() { return fps; },
+      push(s) {
+        if (!s || !prev || s.vid !== prev.vid || s.total < prev.total) list = []; // başqa video: köhnə ölçmələr qarışmasın
+        if (comparable(prev, s) && s.t - prev.t > 0.5) {
+          list.push({ f: rateOf(prev, s), lost: lost(prev, s) });
+          if (list.length > 5) list.shift();
+          const m = median(list.map((x) => x.f));
+          if (list.length >= 3 && m >= 45) fps = 60;
+          else {
+            const clean = list.filter((x) => !x.lost).map((x) => x.f);
+            if (list.length === 5 && clean.length >= 3 && median(clean) < 40) fps = 30;
+          }
+        }
+        prev = s || null;
+        return fps;
+      },
+    };
+  }
+
+  // Təkrarlanan donma: bufer ölçmənin əvvəlində də, sonunda da doludur (internet və ya sarıma deyil), video oynayır, amma
+  // kadrlar itir. 60 saniyədə 4 pis ölçmə → true
+  function freezeWatch() {
+    let prev = null, bad = [];
+    return {
+      push(s, now) {
+        if (comparable(prev, s) && prev.ahead > FREEZE.ahead && s.ahead > FREEZE.ahead && lost(prev, s)) bad.push(now);
+        prev = s || null;
+        bad = bad.filter((t) => now - t < FREEZE.windowMs);
+        return bad.length >= FREEZE.count;
+      },
+    };
+  }
+
+  return { reindex, fpsWatch, freezeWatch, STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
 });

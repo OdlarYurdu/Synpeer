@@ -58,3 +58,18 @@ if (window.desktop?.update) {
 } else {
   el.appVersion.textContent = 'Brauzer versiyası';
 }
+
+// ---------- Film adi videokartda donur → güclü kart təklifi (main/media.js ölçür) ----------
+if (window.desktop?.diag.onGpuSuggest) {
+  const LATER_MS = 7 * 86400e3; // "İndi yox" → bir həftə soruşulmur
+  window.desktop.diag.onGpuSuggest((g) => {
+    if (Date.now() - Number(store.get('wp-gpu-later') || 0) < LATER_MS) return;
+    el.gpuText.textContent = `Film donur. "${String(g?.name || 'Güclü videokart').slice(0, 60)}" bunu düzəldə bilər`;
+    el.gpuBar.classList.remove('hidden');
+  });
+  el.gpuLater.onclick = () => { store.set('wp-gpu-later', String(Date.now())); el.gpuBar.classList.add('hidden'); };
+  el.gpuGo.onclick = () => {
+    if (S.inRoom && !confirm('Synpeer yenidən açılacaq. Sonra otağa yenidən girib filmi yenidən aç. Davam edək?')) return;
+    window.desktop.diag.gpuBoost().catch((e) => sys(`Alınmadı: ${e.message}`, 'warn'));
+  };
+}

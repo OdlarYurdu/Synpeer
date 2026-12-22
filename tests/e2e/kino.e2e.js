@@ -483,6 +483,40 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     ok(await win.evaluate(() => el.updateBar.classList.contains('hidden') && [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('Yeni versiya')).length === 1), 'Eyni versiya üçün təkrar göstərilmir');
   });
 
+  // 60 FPS icazəsi açıqdır: 30 FPS-lik filmdə tutma 30-da qalır, 60 FPS-lik videoda 60-a keçir, icazə ləğv olunanda qayıdır
+  await t('kadr sürəti', async () => {
+    const fps = () => win.evaluate(() => S.screenStream.getVideoTracks()[0].getSettings().frameRate);
+    const until = (n) => win.waitForFunction((n) => Q.filmFps === n && !Q.fpsBusy, n, { timeout: 30000 });
+    const live = () => win.evaluate(() => S.screenStream.id);
+    await win.evaluate(() => { store.set('wp-fps', '60'); return window.desktop.film.open('http://127.0.0.1:8766/'); });
+    await win.waitForFunction(() => S.film.url === 'http://127.0.0.1:8766/' && !S.film.loading, null, { timeout: 15000 });
+    await win.waitForTimeout(9000);
+    ok(await fps() === 30, '60 FPS açıqdır, video 30 FPS → tutma 30-da qalır');
+    const id = await live();
+    await win.evaluate(() => window.desktop.film.open('http://127.0.0.1:8766/fps60/'));
+    const before = await win.evaluate(() => { window.__ctl = Q.ctl; return Q.ctl.rung.h; });
+    await until(60);
+    ok(await fps() === 60 && await live() === id, 'Video 60 FPS → tutma paylaşım dayanmadan 60-a keçir');
+    ok(await win.evaluate(() => Q.ctl !== window.__ctl && DM.capture.targetFps === 60) && await win.evaluate(() => Q.ctl.rung.h) >= before * 0.99, 'Göndərmə pillələri və diaqnostika da yeni sürəti bilir');
+    await win.evaluate(() => store.set('wp-fps', '30'));
+    await until(30);
+    ok(await fps() === 30, 'İcazə söndürüldü → 30-a qayıdır');
+  });
+
+  await t('videokart təklifi', async () => {
+    const suggest = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('file:')).webContents.send('gpu-suggest', { name: 'Test GPU 5060' }));
+    const hidden = () => win.evaluate(() => el.gpuBar.classList.contains('hidden'));
+    await win.evaluate(() => store.set('wp-gpu-later', '0'));
+    await suggest();
+    await win.waitForFunction(() => !el.gpuBar.classList.contains('hidden'), null, { timeout: 5000 });
+    ok((await win.textContent('#gpuText')).includes('Test GPU 5060'), 'Donma təklifi kartın adı ilə görünür');
+    await win.screenshot({ path: `${SP}/v213-gpu-bar.png` });
+    await win.click('#gpuLater');
+    ok(await hidden(), '"×" → təklif gizlənir');
+    await suggest(); await win.waitForTimeout(300);
+    ok(await hidden(), 'Rədd ediləndən sonra təkrar soruşulmur');
+  });
+
   await t('bağla', async () => {
     await win.mouse.move(600, 300); await win.mouse.move(610, 310);
     await win.click('#fbClose');

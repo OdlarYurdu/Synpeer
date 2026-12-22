@@ -6,7 +6,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { app } = require('electron');
+const { app, powerMonitor } = require('electron');
 const diag = require('./diag');
 
 const MODES = new Set(['auto', 'default']);
@@ -50,11 +50,21 @@ function report({ enc, dec }) {
 function setMode(mode) {
   if (!MODES.has(mode)) throw new Error('bad mode');
   st.mode = mode;
-  st.blocked = null; // istifadəçi yenidən yandırırsa, bir də yoxlanılsın
+  if (mode === 'auto') st.blocked = null; // istifadəçi yenidən yandırırsa, bir də yoxlanılsın
   save();
   return state();
+}
+// Film adi kartda donanda (main/media.js) təklif olunacaq güclü kart: işlək və yaddaşı aktiv kartınkından ən azı 2 dəfə çox.
+// Batareyada təklif yoxdur (güclü kart onu tez bitirir); əvvəl problem çıxıbsa və ya seçim onsuz da edilibsə — null.
+function suggest(gpus, onBattery = powerMonitor.isOnBatteryPower(), platform = process.platform) {
+  if (platform !== 'win32' || st.mode !== 'default' || st.blocked || onBattery || !Array.isArray(gpus)) return null;
+  const cur = gpus.find((g) => g.chromiumActive);
+  if (!cur) return null;
+  const min = Math.max(2048, 2 * (cur.vramMB || 0));
+  const best = gpus.filter((g) => g !== cur && g.status === 'OK' && !g.errCode && g.vramMB >= min).sort((a, b) => b.vramMB - a.vramMB)[0];
+  return best ? String(best.name).slice(0, 60) : null;
 }
 // restart: seçim indi işləyəndən fərqlidir — yenidən açandan sonra tətbiq olunacaq
 const state = () => ({ mode: st.mode, active: st.active, blocked: st.blocked, crashes: st.crashes, restart: process.platform === 'win32' && (st.mode === 'auto' && !st.blocked) !== st.active });
 
-module.exports = { init, report, setMode, state };
+module.exports = { init, report, setMode, suggest, state };

@@ -26,7 +26,7 @@ const DM = {
     const pickS = (o) => ({ w: o.width, h: o.height, fps: o.frameRate, surface: o.displaySurface, cursor: o.cursor, resizeMode: o.resizeMode });
     this.capture = {
       source: film ? 'Kino (tab capture)' : settings.displaySurface === 'monitor' ? 'Ekran' : settings.displaySurface === 'window' ? 'Pəncərə' : settings.displaySurface === 'browser' ? 'Tab' : settings.displaySurface || 'naməlum',
-      film: !!film, targetFps: shareFps(), settings: pickS(settings),
+      film: !!film, targetFps: captureFps(film), settings: pickS(settings),
       caps: { maxW: caps.width?.max, maxH: caps.height?.max, maxFps: caps.frameRate?.max },
       contentHint: v.contentHint || null, startedAt: Date.now(), restarts: (this.capture?.restarts || 0) + 1,
     };

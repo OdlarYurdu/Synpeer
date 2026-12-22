@@ -155,6 +155,14 @@
     <button id="updateLater" class="icon-btn ghost sm" type="button" title="Sonra (tətbiq bağlananda quraşdırılacaq)" aria-label="Sonra"><svg class="i"><use href="#i-x"/></svg></button>
   </div>
 
+  <!-- ============ Film donur: güclü videokart təklifi ============ -->
+  <div id="gpuBar" class="update-bar hidden" role="status" aria-live="polite">
+    <svg class="i"><use href="#i-sparkle"/></svg>
+    <span id="gpuText"></span>
+    <button id="gpuGo" class="btn primary sm" type="button">Aç və yenidən başlat</button>
+    <button id="gpuLater" class="icon-btn ghost sm" type="button" title="İndi yox" aria-label="İndi yox"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+
   <!-- ============ Otaq ============ -->
   <section id="room" class="room hidden">
     <main class="theater" id="theater">
@@ -397,7 +405,7 @@
       </div>
       <div id="sources" class="sources"></div>
       <div class="picker-foot">
-        <label class="switch" id="fpsOpt"><input id="fpsCheck" type="checkbox" /><i></i><span>60 FPS <small>oyun, idman və 60 FPS videolar üçün; adi filmə lazım deyil</small></span></label>
+        <label class="switch" id="fpsOpt"><input id="fpsCheck" type="checkbox" /><i></i><span>60 FPS <small>oyun və ekran üçün; Kino-da yalnız video özü 60 FPS olanda işləyir</small></span></label>
         <label class="switch" id="audioOpt"><input id="audioCheck" type="checkbox" checked /><i></i><span>Sistem səsini də paylaş (filmin səsi)</span></label>
         <p class="hint" id="pickerHint"></p>
       </div>
