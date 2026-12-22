@@ -26,7 +26,7 @@ function roomInfo() {
     partner: S.conn?.open ? (S.admitted ? 'bağlı, təsdiqli' : 'bağlı') : 'yox',
     sessionSec: S.peerJoinedAt ? Math.round((Date.now() - S.peerJoinedAt) / 1000) : null,
     signal: { peerjs: sg ? sg.server : DiagLib.NA('unsupported', 'siqnal statusu yoxdur'), relays: sg ? `${sg.relays}/${sg.total}` : null },
-    codecPref: preferH264 ? 'H.264 (mediaCapabilities: aparat)' : 'VP8 (H.264 aparat kimi görünmədi)',
+    codecPref: preferH264 ? `H.264 (${h264Hw ? `mediaCapabilities: aparat, ${h264Hw}` : 'əl ilə seçilib'})` : 'VP8 (H.264 aparat kimi görünmədi)',
     kinoQuality: filmHD ? '1080p' : '900p',
     share: S.filmShare ? 'Kino' : S.screenStream ? 'ekran' : S.remoteScreen ? 'partnyordan' : 'yox',
     cam: S.camOn, mic: S.micOn, camInitMs: S.camInitMs ?? null,

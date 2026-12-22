@@ -223,7 +223,7 @@ function findProfiles(obj, re, depth = 0, acc = []) {
   return acc;
 }
 function summarizeProfiles(list) {
-  if (!list.length) return NA('unsupported', 'Chromium aparat profili bildirmir (proqram dekod/kodlama)');
+  if (!list.length) return NA('unsupported', 'Electron profil siyahısını vermir — aparat dəstəyi üçün mediaCapabilities sətirlərinə bax');
   const fam = new Map();
   for (const e of list) {
     const f = profileFamily(Number(e.profile));

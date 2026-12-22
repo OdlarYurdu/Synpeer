@@ -195,13 +195,35 @@ test('hesabat mətni nəticə, FPS cədvəli və sürət testi ilə başlayır',
   assert.match(txt, /Sürət testi 1080p 30 fps: 30 fps/);
 });
 
+// ---------- H.264 aparat profili ----------
+test('H.264: Windows kimi 42e0 dəstəklənməyəndə aparat Baseline profili tapılır və SDP-də birinci olur', async () => {
+  const hw = (...ids) => async (type) => ids.some((id) => type.includes(`profile-level-id=${id}`));
+  assert.strictEqual(await Ql.h264Profile(hw('4200', '4d00', '6400')), '42001f', 'Windows');
+  assert.strictEqual(await Ql.h264Profile(hw('42e0')), '42e01f', 'yalnız Constrained Baseline');
+  assert.strictEqual(await Ql.h264Profile(hw('6400')), null, 'High-ın proqram ehtiyatı yoxdur');
+  assert.strictEqual(await Ql.h264Profile(async () => false), null);
+  const fm = (pt, pm, id) => [`a=rtpmap:${pt} H264/90000`, `a=fmtp:${pt} level-asymmetry-allowed=1;packetization-mode=${pm};profile-level-id=${id}`];
+  const sdp = ['v=0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'm=video 9 UDP/TLS/RTP/SAVPF 96 97 102 103 104 105 45', 'a=rtpmap:96 VP8/90000', 'a=rtpmap:97 rtx/90000',
+    ...fm(102, 0, '42002a'), ...fm(103, 1, '42e01f'), ...fm(104, 1, '42002a'), ...fm(105, 1, '4d001f'), 'a=rtpmap:45 AV1/90000', ''].join('\r\n');
+  const order = (p) => /^m=video .*SAVPF (.*?)\r?$/m.exec(Ql.h264First(sdp, p))[1];
+  assert.strictEqual(order('42001f'), '104 103 105 102 96 97 45', 'səviyyə fərqli olsa da profil tapılır');
+  assert.strictEqual(order('42e01f'), '103 104 105 102 96 97 45');
+  assert.strictEqual(order(null), '103 104 105 102 96 97 45', 'əl ilə seçilib: yalnız packetization-mode');
+  assert.ok(Ql.h264First(sdp, '42001f').includes('m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'));
+  const noH = sdp.replace(/H264/g, 'VP9');
+  assert.strictEqual(Ql.h264First(noH, '42001f'), noH);
+});
+
 // ---------- Videokart ----------
-test('gpu: Windows-da güclü kart istənir; kodlayıcı yoxdursa və ya GPU iki dəfə düşsə növbəti açılışda adi seçim', () => {
+test('gpu: standart — Windows-un seçimi; istifadəçi istəsə güclü kart; kodlayıcı yoxdursa və ya GPU iki dəfə düşsə növbəti açılışda adi seçim', () => {
   const gpu = require('../../main/gpu');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'syn-gpu-'));
   const sw = []; electron.app.commandLine.appendSwitch = (s) => sw.push(s);
   const start = (platform = 'win32') => { sw.length = 0; rec.appOn['child-process-gone'] = []; gpu.init(dir, platform); return sw.includes('force_high_performance_gpu'); };
   try {
+    assert.strictEqual(start(), false, 'standart: güclü kart istənilmir');
+    assert.deepStrictEqual([gpu.state().mode, gpu.state().blocked], ['default', null]);
+    gpu.setMode('auto');
     assert.strictEqual(start('linux'), false);
     assert.strictEqual(start(), true);
     gpu.report({ enc: true, dec: true });
@@ -220,9 +242,15 @@ test('gpu: Windows-da güclü kart istənir; kodlayıcı yoxdursa və ya GPU iki
     assert.strictEqual(start(), false);
     assert.throws(() => gpu.setMode('x'));
     fs.writeFileSync(path.join(dir, 'gpu.json'), '{pozuq');
-    assert.strictEqual(start(), true, 'korlanmış fayl → standart');
+    assert.strictEqual(start(), false, 'korlanmış fayl → standart');
     fs.writeFileSync(path.join(dir, 'gpu.json'), 'null');
-    assert.strictEqual(start(), true);
+    assert.strictEqual(start(), false);
+    // 2.1.0-ın faylı (versiyasız): səhv yoxlamanın "kodlayıcı yoxdur" nəticəsi atılır, qalanı saxlanılır
+    const old = (j) => { fs.writeFileSync(path.join(dir, 'gpu.json'), JSON.stringify(j)); return [start(), gpu.state().mode, gpu.state().blocked]; };
+    assert.deepStrictEqual(old({ mode: 'auto', blocked: 'no-encoder' }), [false, 'default', null]);
+    assert.deepStrictEqual(old({ mode: 'auto', blocked: 'crash' }), [false, 'auto', 'crash']);
+    assert.deepStrictEqual(old({ mode: 'auto', blocked: null }), [true, 'auto', null]);
+    assert.deepStrictEqual(old({ v: 2, mode: 'auto', blocked: 'no-encoder' }), [false, 'auto', 'no-encoder']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

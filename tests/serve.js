@@ -25,6 +25,11 @@ function serve(dir, port, tls) {
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
     if (p === '/__headers') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(req.headers)); } // testlər: brauzer nə göndərir
+    if (p === '/__redir' && req.url.includes('loop=1')) { // iki sayt bir-birinə yönləndirir
+      const other = /^accounts\./.test(req.headers.host) ? 'www.youtube.com' : 'accounts.google.com';
+      res.writeHead(302, { Location: `https://${other}:${port}/__redir?loop=1` }); return res.end();
+    }
+    if (p === '/__redir') { res.writeHead(302, { Location: new URL(req.url, 'http://x').searchParams.get('to') || '/' }); return res.end(); } // testlər: server yönləndirməsi
     if (p.endsWith('/')) p += 'index.html';
     const f = path.join(root, p);
     if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }

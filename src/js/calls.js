@@ -42,50 +42,35 @@ function screenSdp(sdp) {
 // Kino keyfiyyəti: aparat kodlayıcısı 1080p-ni rahat çəkirsə 1920×1080, yoxsa 1600×900.
 // Əl ilə: localStorage 'wp-film-q' = '1080' | '900'.
 let preferH264 = false;
+let h264Hw = null; // aparatda işləyən H.264 profili (məs. '42001f'); yoxdursa null
 let filmHD = false;
+const hwVideo = (dir, contentType, width, height, bitrate, framerate = 30) => navigator.mediaCapabilities[`${dir}codingInfo`]({
+  type: 'webrtc', video: { contentType, width, height, bitrate, framerate },
+}).then((i) => !!(i.supported && i.powerEfficient)).catch(() => false);
+const h264Enc = (w, h, bitrate, fps) => QualityLib.h264Profile((type) => hwVideo('en', type, w, h, bitrate, fps));
 (async () => {
-  const h264 = (width, height, bitrate) => navigator.mediaCapabilities.encodingInfo({
-    type: 'webrtc',
-    video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width, height, bitrate, framerate: 30 },
-  }).then((i) => !!(i.supported && i.powerEfficient)).catch(() => false);
-  const hw1080 = navigator.mediaCapabilities ? await h264(1920, 1080, 8_000_000) : false;
-  if (window.desktop?.diag.gpuReport && navigator.mediaCapabilities) reportGpu(h264).catch((e) => console.warn('gpu', e));
+  const mc = !!navigator.mediaCapabilities;
+  const hw1080 = mc ? await h264Enc(1920, 1080, 8_000_000) : null;
+  if (window.desktop?.diag.gpuReport && mc) reportGpu().catch((e) => console.warn('gpu', e));
   const q = localStorage.getItem('wp-film-q');
-  filmHD = q === '1080' || (q !== '900' && hw1080);
+  filmHD = q === '1080' || (q !== '900' && !!hw1080);
+  h264Hw = hw1080 || (mc ? await h264Enc(1600, 900, 5_000_000) : null);
   const force = localStorage.getItem('wp-codec');
-  if (force === 'h264' || force === 'vp8') { preferH264 = force === 'h264'; return; }
-  preferH264 = hw1080 || (navigator.mediaCapabilities ? await h264(1600, 900, 5_000_000) : false);
+  preferH264 = force === 'h264' || (force !== 'vp8' && !!h264Hw);
 })();
 // Seçilmiş videokartda aparat kodlayıcı/dekoder yoxdursa, main növbəti açılışda adi karta qayıdır (main/gpu.js).
 // GPU prosesi hələ hazırlaşırsa cavab müvəqqəti "yox" ola bilər — ona görə mənfi nəticə bir dəfə təkrar yoxlanılır
-async function reportGpu(h264) {
-  const decode = () => navigator.mediaCapabilities.decodingInfo({
-    type: 'webrtc',
-    video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width: 1920, height: 1080, bitrate: 8_000_000, framerate: 30 },
-  }).then((i) => !!(i.supported && i.powerEfficient)).catch(() => false);
+async function reportGpu() {
   let enc = false, dec = false;
   for (const wait of [0, 10000]) {
     if (wait) await new Promise((r) => setTimeout(r, wait));
-    enc = await h264(1920, 1080, 8_000_000);
-    dec = await decode();
+    enc = !!(await h264Enc(1920, 1080, 8_000_000));
+    dec = !!(await QualityLib.h264Profile((type) => hwVideo('de', type, 1920, 1080, 8_000_000)));
     if (enc && dec) break;
   }
   await window.desktop.diag.gpuReport(enc, dec);
 }
-// m=video sətrində H.264 (packetization-mode=1 əvvəl) birinci yerə keçir; cavab verən tərəf bu sıranı saxlayır
-function preferH264Sdp(sdp) {
-  if (!preferH264) return sdp;
-  return sdp.replace(/^(m=video \d+ [^ ]+ )([\d ]+)$/m, (all, head, list) => {
-    const pts = list.trim().split(' ');
-    const isH264 = (pt) => new RegExp(`^a=rtpmap:${pt} H264/90000`, 'mi').test(sdp);
-    const pm1 = (pt) => new RegExp(`^a=fmtp:${pt} .*packetization-mode=1`, 'mi').test(sdp);
-    // Aparat dəstəyi 42e0 (Constrained Baseline) profili ilə yoxlanılıb — birinci o olmalıdır. Chromium-un siyahısında
-    // əvvəl 4200 gəlir; onu aparat kodlayıcısı tanımasa, kodlama səssizcə prosessora düşərdi
-    const cbp = (pt) => new RegExp(`^a=fmtp:${pt} .*profile-level-id=42e0`, 'mi').test(sdp);
-    const h = pts.filter(isH264).sort((a, b) => pm1(b) - pm1(a) || cbp(b) - cbp(a));
-    return h.length ? head + [...h, ...pts.filter((pt) => !h.includes(pt))].join(' ') : all;
-  });
-}
+const preferH264Sdp = (sdp) => (preferH264 ? QualityLib.h264First(sdp, h264Hw) : sdp);
 const screenSdpOut = (sdp) => preferH264Sdp(screenSdp(sdp));
 
 function onIncomingCall(call) {

@@ -54,13 +54,20 @@ function applyZoom() {
 
 function setupFilmSession() {
   const fs = session.fromPartition(FILM_PARTITION);
-  // "Electron" yazısı olan user-agent bəzi saytlarda bloklanır — adi Chrome kimi görünürük
+  // "Electron" yazısı olan user-agent bəzi saytlarda bloklanır — orada adi Chrome kimi görünürük.
+  // YouTube istisnadır (bax: youtubeUA)
   chromeUA = app.userAgentFallback.replace(/ (?:Electron|Synpeer)\/\S+/gi, '');
+  youtubeUA = app.userAgentFallback.replace(/ Synpeer\/\S+/gi, '');
   fs.setUserAgent(chromeUA);
-  // Giriş səhifəsinə gedən sorğular: Firefox başlığı, Chromium-a məxsus "client hints" başlıqları olmadan
-  fs.webRequest.onBeforeSendHeaders({ urls: [`https://${GOOGLE_LOGIN_HOST}/*`] }, (d, cb) => {
-    const h = { ...d.requestHeaders, 'User-Agent': firefoxUA() };
-    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+  // Səhifənin adı keçid başlayanda dəyişir, amma ilk (sənəd) sorğu hələ əvvəlki saytın adını daşıyır; YouTube-un
+  // service worker-i isə sessiyanın ümumi adını. Sorğu başlığı həmişə səhifənin gördüyü adla eyni olmalıdır.
+  fs.webRequest.onBeforeSendHeaders((d, cb) => {
+    const login = isLoginUrl(d.url);
+    const main = d.resourceType === 'mainFrame';
+    if (!login && !main && !(isYouTube(d.url) && filmAlive() && S.film.webContents.getUserAgent() === youtubeUA)) return cb({});
+    const h = { ...d.requestHeaders, 'User-Agent': uaFor(d.url) };
+    // Firefox Chromium-a məxsus "client hints" başlıqlarını göndərmir
+    if (login) for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
     cb({ requestHeaders: h });
   });
   // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız tam ekran
@@ -142,7 +149,7 @@ function centerOnWin(film) {
 
 // ---- Google girişi ----
 // Google daxili brauzerlərdə (Electron) girişi "brauzer təhlükəsiz deyil" deyə bloklayır. Yalnız giriş
-// səhifəsində (accounts.google.com) Kino özünü Firefox kimi təqdim edir; YouTube və digər saytlar adi Chrome-u görür.
+// səhifəsində (accounts.google.com) Kino özünü Firefox kimi təqdim edir; digər saytlar adi Chrome-u görür.
 const GOOGLE_LOGIN_HOST = 'accounts.google.com';
 // Firefox hər 4 həftədən bir yeni versiya çıxarır — köhnə görünməmək üçün versiya tarixdən hesablanır (128 = iyul 2024)
 const firefoxUA = () => {
@@ -151,9 +158,14 @@ const firefoxUA = () => {
   return `Mozilla/5.0 (${os}; rv:${v}.0) Gecko/20100101 Firefox/${v}.0`;
 };
 let chromeUA = '';
+// YouTube "Electron" sözü silinmiş adı brauzerin qalan əlamətləri ilə uyğunsuz sayıb sessiyanı təsdiqləməyə bilər —
+// onda video təxminən 60-cı saniyədə dayanır (FreeTube PR #10192). Ona görə YouTube-da yalnız öz adımız silinir.
+let youtubeUA = '';
+const isYouTube = (u) => { try { return /(^|\.)youtube\.com$/.test(new URL(u).hostname); } catch { return false; } };
 const isLoginUrl = (u) => { try { return new URL(u).hostname === GOOGLE_LOGIN_HOST; } catch { return false; } };
-function loginUserAgent(wc, url) {
-  const want = isLoginUrl(url) ? firefoxUA() : chromeUA;
+const uaFor = (url) => (isLoginUrl(url) ? firefoxUA() : isYouTube(url) ? youtubeUA : chromeUA);
+function siteUserAgent(wc, url) {
+  const want = uaFor(url);
   if (want && wc.getUserAgent() !== want) wc.setUserAgent(want);
 }
 
@@ -229,7 +241,20 @@ function ensureFilm() {
   wc.on('responsive', () => diag.log('K', 'səhifə yenə cavab verir'));
   wc.on('enter-html-full-screen', () => diag.log('K', 'tam ekran', film.getContentSize()));
   wc.on('leave-html-full-screen', () => diag.log('K', 'tam ekrandan çıxdı'));
-  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) loginUserAgent(wc, e.url); });
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) siteUserAgent(wc, e.url); });
+  // Server yönləndirməsi (məs. youtube.com → accounts.google.com) yeni keçid sayılmır, keçidin ortasında adı dəyişmək
+  // isə Electron-u çökdürür. Ad fərqlidirsə, yönləndirmə dayandırılır və hədəf adi keçid kimi açılır.
+  let hops = [];
+  wc.on('will-redirect', (e) => {
+    if (!e.isMainFrame || e.defaultPrevented || wc.getUserAgent() === uaFor(e.url)) return;
+    e.preventDefault();
+    // Chromium-un öz yönləndirmə həddi hər yeni keçiddə sıfırlanır — sonsuz dövrü burada kəsirik
+    hops = hops.filter((x) => Date.now() - x < 30000);
+    if (hops.length >= 10) { diag.log('K', 'yönləndirmə dövrü kəsildi:', diag.hostOf(e.url)); return; }
+    hops.push(Date.now());
+    const { url } = e;
+    setImmediate(() => { if (filmAlive() && S.film.webContents === wc) wc.loadURL(url).catch(() => {}); });
+  });
   // Pəncərə əvvəldən həqiqətən "görünür", sadəcə ekranın kənarındadır. Beləcə sayt (YouTube) üçün
   // document.hidden/visibilityState-i saxtalaşdırmağa ehtiyac qalmır — YouTube belə dəyişiklikləri
   // robot əlaməti kimi görüb videonu ilk dəqiqədə dayandıra bilir.

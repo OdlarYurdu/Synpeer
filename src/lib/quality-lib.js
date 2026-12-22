@@ -142,5 +142,28 @@
       },
     };
   }
-  return { STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller };
+  // ---- H.264 aparat kodlayıcısı ----
+  // Windows-da Chromium aparat H.264-ü yalnız Baseline/Main/High kimi elan edir; Constrained Baseline (42e0, həm də
+  // profil yazılmayanda standart) orada söndürülüb (kPlatformH264CbpEncoding). Yalnız 42e0 soruşulanda cavab həmişə
+  // "yox" idi. High siyahıda yoxdur: onun proqram kodlayıcısı yoxdur, aparat düşsə ehtiyat variant qalmazdı.
+  const H264_PROFILES = ['42001f', '4d001f', '42e01f'];
+  const h264Type = (p) => `video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${p}`;
+  // probe(contentType) → Promise<bool>; aparatda işləyən ilk profil və ya null
+  async function h264Profile(probe) {
+    for (const p of H264_PROFILES) if (await probe(h264Type(p))) return p;
+    return null;
+  }
+  // m=video sətrində H.264 birinci yerə keçir (packetization-mode=1, sonra aparatda yoxlanılmış profil).
+  // Profilin ilk 4 işarəsi tutuşdurulur: son ikisi səviyyədir (level) və siyahıda fərqli ola bilər.
+  function h264First(sdp, profile) {
+    return sdp.replace(/^(m=video \d+ [^ ]+ )([\d ]+)$/m, (all, head, list) => {
+      const pts = list.trim().split(' ');
+      const has = (pt, re) => new RegExp(`^a=${re.replace('PT', pt)}`, 'mi').test(sdp);
+      const pm1 = (pt) => has(pt, 'fmtp:PT .*packetization-mode=1');
+      const hw = (pt) => !!profile && has(pt, `fmtp:PT .*profile-level-id=${profile.slice(0, 4)}`);
+      const h = pts.filter((pt) => has(pt, 'rtpmap:PT H264/90000')).sort((a, b) => pm1(b) - pm1(a) || hw(b) - hw(a));
+      return h.length ? head + [...h, ...pts.filter((pt) => !h.includes(pt))].join(' ') : all;
+    });
+  }
+  return { STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
 });

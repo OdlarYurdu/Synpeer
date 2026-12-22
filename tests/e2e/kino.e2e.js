@@ -359,12 +359,14 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     const n0 = await count('ilişdi'), b0 = await count('bərpa olundu');
     await win.evaluate(() => window.desktop.film.open('https://www.youtube.com:8767/yterr/?freeze=1'));
     await win.waitForFunction((n) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('ilişdi')).length >= n + 1, n0, { timeout: 25000 });
-    await win.waitForFunction((b) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('bərpa olundu')).length >= b + 1, b0, { timeout: 25000 });
+    // İkinci yükləmə: bərpa əmri verilib, video donub — donma anından ölçülür
+    for (let i = 0; i < 100 && !(await filmEval('sessionStorage.frozeAt').catch(() => null)); i++) await win.waitForTimeout(200);
     const t0 = Date.now();
     await win.waitForFunction((n) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('ilişdi')).length >= n + 2, n0, { timeout: 20000 });
     const sec = (Date.now() - t0) / 1000;
+    ok(await count('bərpa olundu') === b0, 'Donmuş video üçün "bərpa olundu" yazılmır');
     ok(sec < 12, `Bərpadan sonra donma ${sec.toFixed(1)} san ərzində tutuldu (əvvəl 30 san)`);
-    await win.waitForFunction((b) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('bərpa olundu')).length >= b + 2, b0, { timeout: 25000 });
+    await win.waitForFunction((b) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes('bərpa olundu')).length >= b + 1, b0, { timeout: 25000 });
     await win.waitForTimeout(2500);
     const st = await filmEval("({ loads: sessionStorage.loads, at: Number(sessionStorage.frozeAt), t: document.getElementById('v').currentTime, paused: document.getElementById('v').paused })");
     ok(st.loads === '3' && !st.paused && st.t > st.at + 1, `Üçüncü yükləmədə video donduğu yerdən irəli gedir (${st.at.toFixed(1)} → ${st.t.toFixed(1)} san, yükləmə ${st.loads})`);
@@ -383,7 +385,32 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await win.evaluate(() => window.desktop.film.open('https://www.youtube.com:8767/player/'));
     await win.waitForFunction(() => (S.film.url || '').includes('www.youtube.com') && !S.film.loading, null, { timeout: 15000 });
     const c = await filmEval('({ ua: navigator.userAgent, uad: typeof navigator.userAgentData, host: location.hostname })');
-    ok(/Chrome\//.test(c.ua) && !/Firefox|Electron|Synpeer/i.test(c.ua) && c.uad === 'object' && c.host === 'www.youtube.com', `Digər saytlarda yenə adi Chrome: ${c.ua.slice(0, 60)}…`);
+    ok(/Chrome\//.test(c.ua) && /Electron\//.test(c.ua) && !/Firefox|Synpeer/i.test(c.ua) && c.uad === 'object' && c.host === 'www.youtube.com', `YouTube-da "Electron" sözü qalır, Synpeer adı yoxdur: …${c.ua.slice(-60)}`);
+    const uaHdr = () => filmEval("fetch('/__headers').then((r) => r.json()).then((h) => h['user-agent'])");
+    ok((await uaHdr()) === c.ua, 'YouTube sorğularının başlığı səhifənin gördüyü adla eynidir');
+    // Sənədin özünü yükləyən sorğu da eyni adı daşımalıdır
+    const nav = async (url, host) => {
+      await win.evaluate((u) => window.desktop.film.open(u), url);
+      await win.waitForFunction((h) => { try { return new URL(S.film.url).hostname === h && !S.film.loading; } catch { return false; } }, host, { timeout: 15000 });
+      await win.waitForTimeout(500);
+    };
+    await nav('https://www.youtube.com:8767/__headers', 'www.youtube.com');
+    const doc = await filmEval("({ ua: navigator.userAgent, h: JSON.parse(document.body.innerText)['user-agent'] })");
+    ok(doc.h === doc.ua && doc.ua === c.ua, `YouTube səhifəsinin ilk sorğusu da eyni adla gedir (${doc.h.slice(-40)})`);
+    await nav('http://kino.example.com:8766/__headers', 'kino.example.com');
+    const oth = await filmEval("({ ua: navigator.userAgent, h: JSON.parse(document.body.innerText)['user-agent'] })");
+    ok(/Chrome\//.test(oth.ua) && !/Firefox|Electron|Synpeer/i.test(oth.ua + oth.h), `YouTube-dan sonra digər saytlar yenə adi Chrome görür (${oth.h.slice(-40)})`);
+    await nav('https://www.youtube.com:8767/__redir?to=' + encodeURIComponent('https://accounts.google.com:8767/player/'), 'accounts.google.com');
+    const rd = await filmEval('navigator.userAgent');
+    ok(/Firefox\//.test(rd) && !/Electron/.test(rd), `YouTube Google girişinə yönləndirəndə də Firefox kimi: ${rd.slice(-40)}`);
+    await nav('https://accounts.google.com:8767/__redir?to=' + encodeURIComponent('https://www.youtube.com:8767/__headers'), 'www.youtube.com');
+    const bk = await filmEval("({ ua: navigator.userAgent, h: JSON.parse(document.body.innerText)['user-agent'] })");
+    ok(bk.ua === c.ua && bk.h === c.ua, `Girişdən YouTube-a qayıdanda yenə YouTube adı: ${bk.ua.slice(-40)}`);
+    // Sonsuz dövr: youtube → accounts → youtube → … kəsilməlidir, Kino yaşamalıdır
+    await win.evaluate((u) => window.desktop.film.open(u), 'https://www.youtube.com:8767/__redir?loop=1');
+    await win.waitForFunction(() => window.desktop.diag.get().then((d) => d.lines.some((l) => l.includes('yönləndirmə dövrü kəsildi'))), null, { timeout: 15000, polling: 500 });
+    ok(true, 'Sonsuz yönləndirmə dövrü kəsilir');
+    await nav('https://www.youtube.com:8767/player/', 'www.youtube.com'); // növbəti testə pleyer lazımdır
   });
 
   await t('diaqnostika', async () => {

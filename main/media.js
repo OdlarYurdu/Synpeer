@@ -207,17 +207,19 @@ const HEAL_STALL_MS = 15000; // oynayır, amma vaxt irəliləmir və bufer boşd
 // Bərpadan sonrakı 1 dəqiqədə video yenə donarsa (YouTube-da eyni yerdə ilişmə) — çox gözləmədən yenidən
 const HEAL_AFTER_MS = 60000;
 const HEAL_AFTER_STALL_MS = 6000;
+const HEAL_OK_SEC = 1.5; // "bərpa olundu" yalnız video həqiqətən bu qədər irəli gedəndə deyilir
 const HEAL_MAX = 5; // 10 dəqiqədə ən çox (bərpa artıq ~3 san çəkir)
-const heal = { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: 0, errAt: 0, tries: [], resume: null, gaveUp: false, watchUntil: 0 };
+const heal = { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: 0, errAt: 0, tries: [], resume: null, confirm: null, gaveUp: false, watchUntil: 0 };
 function healNotify(info) {
   diag.log('K', 'bərpa:', info);
   toWin('film-heal', info);
 }
-function healReset() { Object.assign(heal, { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null, watchUntil: 0 }); }
+function healReset() { Object.assign(heal, { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null, confirm: null, watchUntil: 0 }); }
 function healRecover(reason, why = '') {
   if (!filmAlive()) return;
   const wc = S.film.webContents;
   const now = Date.now();
+  heal.confirm = null;
   heal.tries = heal.tries.filter((x) => now - x < 10 * 60e3);
   if (heal.tries.length >= HEAL_MAX) {
     if (!heal.gaveUp) { heal.gaveUp = true; healNotify({ phase: 'fail', reason }); perfmon.healEvent('fail', { reason, why, tries: heal.tries.length }); }
@@ -242,6 +244,7 @@ function smartReload() {
   if (!filmAlive()) return;
   const wc = S.film.webContents;
   const now = Date.now();
+  heal.confirm = null;
   if (heal.url && heal.url === wc.getURL() && heal.t > 1) {
     heal.resume = { t: heal.t, play: heal.playing, d: heal.d, at: now, until: now + 45000, navAt: 0, manual: true };
     heal.errAt = 0;
@@ -278,6 +281,22 @@ async function ytQualityCap() {
   if (typeof r === 'string' && r.length < 40 && r !== ytLastQ) { ytLastQ = r; diag.log('K', 'youtube keyfiyyət:', r); }
 }
 
+function healDone(c) {
+  heal.confirm = null;
+  healNotify({ phase: 'ok', t: c.t, reason: c.reason });
+  perfmon.healEvent('ok', { reason: c.reason, pos: Math.round(c.t * 10) / 10, loadedAt: Math.round(c.before * 10) / 10, durationMs: Date.now() - c.at });
+}
+// Əmr verildi, amma video hələ yüklənməyə bilər (YouTube ~60-cı saniyədən o yana vermirsə, orada qalır).
+// Vaxt həqiqətən irəliləyəndə bərpa bitmiş sayılır; donarsa healRecover gözləməni ləğv edir.
+function healConfirm(st, now) {
+  const c = heal.confirm;
+  if (now > c.until || S.film.webContents.getURL() !== c.url) { heal.confirm = null; return; }
+  if (st.ad || st.paused || st.ended) { c.last = -1; return; } // reklamın öz vaxtı var — sonra sıfırdan ölçülür
+  const step = c.last < 0 ? 0 : st.t - c.last;
+  c.last = st.t;
+  if (step > 0 && step < 5) c.ran += step; // daha böyük addım irəli çəkmədir, oynama deyil
+  if (c.ran >= HEAL_OK_SEC) healDone(c);
+}
 async function healTick(st, askedAt = Date.now()) {
   const now = Date.now();
   if (heal.resume) {
@@ -298,8 +317,8 @@ async function healTick(st, askedAt = Date.now()) {
     heal.movedAt = Date.now();
     heal.lastT = -1;
     heal.watchUntil = Date.now() + HEAL_AFTER_MS;
-    healNotify({ phase: 'ok', t, reason: manual ? 'manual' : 'auto' });
-    perfmon.healEvent('ok', { reason: manual ? 'manual' : 'auto', pos: Math.round(t * 10) / 10, loadedAt: Math.round(before * 10) / 10, durationMs: Date.now() - at });
+    const c = { t, before, at, reason: manual ? 'manual' : 'auto', until: heal.watchUntil, url: S.film.webContents.getURL(), ran: 0, last: -1 };
+    if (play) heal.confirm = c; else healDone(c); // dayandırılmış video irəliləməyəcək — gözləməyə dəyməz
     return;
   }
   if (!st.ok) { heal.errAt = 0; return; }
@@ -309,6 +328,7 @@ async function healTick(st, askedAt = Date.now()) {
     return;
   }
   heal.errAt = 0;
+  if (heal.confirm) healConfirm(st, now);
   if (st.paused || st.ended || Math.abs(st.t - heal.lastT) > 0.05) heal.movedAt = now;
   heal.lastT = st.t;
   if (st.ad) return; // reklam gedirsə vaxtı yadda saxlamırıq
@@ -351,6 +371,7 @@ function stopMediaPoll() {
   mediaFrame = null;
   mediaBusy = false;
   heal.resume = null;
+  heal.confirm = null;
   lastMediaJson = '';
   perfmon.setYt(null);
   toWin('film-media', { ok: false });

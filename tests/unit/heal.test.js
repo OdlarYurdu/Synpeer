@@ -102,6 +102,55 @@ test('bərpadan sonra video donarsa ~7 san ərzində yenidən yenilənir; adi il
   assert.strictEqual(page.reloads, r2 + 1, '16 san — yeniləndi');
 });
 
+test('"bərpa olundu" yalnız video həqiqətən gedəndə: 60-cı saniyədə qalan video uğur sayılmır', async (t) => {
+  const page = fakeFilm();
+  const realNow = Date.now;
+  let now = 9_000_000;
+  Date.now = () => now;
+  t.after(() => { Date.now = realNow; S.film = null; S.win = null; });
+  const phases = [];
+  S.win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (c, p) => { if (c === 'film-heal') phases.push(p.phase); } } };
+  Object.assign(media._heal, { tries: [], gaveUp: false, watchUntil: 0, resume: null, confirm: null, lastT: -1 });
+  const tick = async (dt = 0, extra = {}) => { now += 1000; page.t += dt; await media._healTick({ ...st(page), ...extra }, now); };
+  const reloaded = async () => { page.doc++; page.t = 0; media.onNavigated(); await tick(); };
+
+  page.t = 59.93; await tick();
+  for (let i = 0; i < 3 && !page.reloads; i++) await tick(0, { err: true });
+  assert.strictEqual(page.reloads, 1);
+  await reloaded(); // seek + play verildi, video isə yerindədir
+  assert.strictEqual(page.t, 59.93);
+  for (let i = 0; i < 9 && page.reloads < 2; i++) await tick();
+  assert.strictEqual(page.reloads, 2);
+  assert.deepStrictEqual(phases, ['reload', 'reload'], 'donmuş video üçün "ok" deyilməməlidir');
+
+  await reloaded();
+  await tick(); await tick(0, { paused: true });
+  await tick(20); // istifadəçi irəli çəkdi — oynama sayılmır
+  assert.strictEqual(phases.length, 2);
+  await tick(1); await tick(1);
+  assert.deepStrictEqual(phases, ['reload', 'reload', 'ok']);
+  await tick(1); await tick(1);
+  assert.strictEqual(phases.length, 3, 'bir dəfə deyilir');
+
+  // Reklamın vaxtı filmin vaxtına yaxın bitsə də, donmuş film uğur sayılmır
+  media.smartReload(); await reloaded();
+  const at = page.t;
+  for (const x of [at - 4, at - 3, at - 2]) { page.t = x; await tick(0, { ad: true }); }
+  page.t = at; await tick(); await tick();
+  assert.deepStrictEqual(phases.splice(3), ['reload'], 'reklamdan sonra yalançı "ok"');
+
+  // Dayandırılmış video: irəliləmə gözlənilmir
+  page.paused = true; await tick();
+  media.smartReload(); await reloaded();
+  assert.deepStrictEqual(phases.slice(3), ['reload', 'ok']);
+
+  // Bərpa gözləyərkən başqa səhifəyə keçid — köhnə videonun nəticəsi deyilmir
+  page.paused = false; await tick(1); media.smartReload(); await reloaded();
+  S.film.webContents.getURL = () => 'https://www.youtube.com/watch?v=y';
+  await tick(1); await tick(1); await tick(1);
+  assert.deepStrictEqual(phases.slice(5), ['reload']);
+});
+
 test('heç vaxt cavab verməyən çərçivə pleyer yoxlamasını dondurmur', async () => {
   const mk = (exec) => ({ detached: false, isDestroyed: () => false, executeJavaScript: exec });
   const dead = mk(() => new Promise(() => {})); // səhifə keçidində Electron-un verdiyi: nə nəticə, nə xəta

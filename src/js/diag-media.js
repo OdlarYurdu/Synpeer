@@ -244,10 +244,13 @@ async function probeRenderer() {
   const mc = navigator.mediaCapabilities;
   if (mc) {
     const enc = [];
-    for (const [name, type] of [['H.264', 'video/H264'], ['VP8', 'video/VP8'], ['VP9', 'video/VP9'], ['AV1', 'video/AV1']]) {
+    for (const [name, type] of [['H.264', null], ['VP8', 'video/VP8'], ['VP9', 'video/VP9'], ['AV1', 'video/AV1']]) {
       for (const [w, h, fps] of [[1920, 1080, 30], [1920, 1080, 60]]) {
         try {
-          const r = await mc.encodingInfo({ type: 'webrtc', video: { contentType: type, width: w, height: h, bitrate: 8e6, framerate: fps } });
+          // H.264 profilləri ayrıca yoxlanılır: profilsiz sorğu Windows-da həmişə "proqram" deyir (lib/quality-lib.js)
+          const hw = type ? null : await h264Enc(w, h, 8e6, fps);
+          if (hw) { enc.push(`${name} ${h}p${fps}: aparat (${hw})`); continue; }
+          const r = await mc.encodingInfo({ type: 'webrtc', video: { contentType: type || QualityLib.h264Type(QualityLib.H264_PROFILES[0]), width: w, height: h, bitrate: 8e6, framerate: fps } });
           enc.push(`${name} ${h}p${fps}: ${r.supported ? (r.powerEfficient ? 'aparat' : 'proqram') : 'yox'}`);
         } catch { enc.push(`${name} ${h}p${fps}: ?`); }
       }

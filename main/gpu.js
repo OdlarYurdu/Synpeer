@@ -1,5 +1,6 @@
 // Synpeer — Videokart seçimi: iki GPU-lu noutbukda (inteqrasiya olunmuş + NVIDIA/AMD) Chromium adətən zəif olanı
-// seçir. Film dekodu, tutma, kiçiltmə və kodlama hamısı onun üzərinə düşür. 'auto' — güclü videokart istənilir.
+// seçir. Bu, standart ('default') seçimdir: ölçmədə inteqrasiya olunmuş kart Kino üçün bəs etdi, güclü kart isə fayda
+// vermədən ~18 W işlətdi. 'auto' — istifadəçi güclü videokartı özü istəyib.
 // Bəzi zəif diskret kartlarda (məs. NVIDIA MX) video kodlayıcı/dekoder yoxdur, bəzi sürücülər isə qeyri-sabitdir:
 // belə olsa növbəti açılışda adi seçimə qayıdılır. Seçim yalnız proqram açılanda tətbiq oluna bilər.
 'use strict';
@@ -9,19 +10,23 @@ const { app } = require('electron');
 const diag = require('./diag');
 
 const MODES = new Set(['auto', 'default']);
-const st = { file: null, mode: 'auto', blocked: null, active: false, crashes: 0 };
+const FILE_V = 2; // 2.1.0 və əvvəl fayl versiyasız idi
+const st = { file: null, mode: 'default', blocked: null, active: false, crashes: 0 };
 
 function save() {
   if (!st.file) return;
-  try { fs.writeFileSync(st.file, JSON.stringify({ mode: st.mode, blocked: st.blocked })); } catch (e) { diag.log('M', 'gpu.json yazılmadı:', e.code || e.message); }
+  try { fs.writeFileSync(st.file, JSON.stringify({ v: FILE_V, mode: st.mode, blocked: st.blocked })); } catch (e) { diag.log('M', 'gpu.json yazılmadı:', e.code || e.message); }
 }
 // app 'ready' olmamışdan əvvəl çağırılmalıdır (Chromium açarı)
 function init(dir = app.getPath('userData'), platform = process.platform) {
-  Object.assign(st, { file: path.join(dir, 'gpu.json'), mode: 'auto', blocked: null, crashes: 0 });
+  Object.assign(st, { file: path.join(dir, 'gpu.json'), mode: 'default', blocked: null, crashes: 0 });
   try {
     const j = JSON.parse(fs.readFileSync(st.file, 'utf8'));
     if (MODES.has(j?.mode)) st.mode = j.mode;
     if (typeof j?.blocked === 'string') st.blocked = j.blocked.slice(0, 40);
+    // Köhnə versiyanın yoxlaması Windows-da H.264 kodlayıcısını heç vaxt görmürdü, "auto" isə istifadəçinin seçimi
+    // deyil, standart idi: belə faylın nəticəsi etibarsızdır
+    if (!(j?.v >= FILE_V) && /^no-/.test(st.blocked || '')) Object.assign(st, { mode: 'default', blocked: null });
   } catch {} // fayl yoxdur və ya korlanıb → standart
   st.active = platform === 'win32' && st.mode === 'auto' && !st.blocked;
   if (st.active) app.commandLine.appendSwitch('force_high_performance_gpu');
