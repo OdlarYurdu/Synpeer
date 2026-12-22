@@ -11,15 +11,41 @@ function toggleShare() {
   else captureDisplay(true, false);
 }
 
+// Kino-nun "ölçü tutucusu": Chromium tutulan saytın tam ekran ölçüsünü BİRİNCİ tutmadan götürür. Yüksək miqyaslı ekranda əsas
+// tutma birinci olsa, tam ekran 1080p əvəzinə 4K çəkilir və video donur. Buna görə əvvəlcə kiçik (saniyədə 1 kadr) tutma açılır
+// və paylaşım bitənə qədər qalır. Alınmasa, paylaşım onsuz davam edir (əvvəlki kimi).
+const HOLD_WAIT_MS = 2000;
+async function filmHoldStart() {
+  let late = false;
+  try {
+    const h = await window.desktop.film.hold?.();
+    if (!h) return null;
+    const got = navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
+      chromeMediaSource: 'tab', chromeMediaSourceId: h.id, maxWidth: h.width, maxHeight: h.height, maxFrameRate: 1 } } });
+    got.then((s) => { if (late) stopTracks(s); }, () => {});
+    const s = await Promise.race([got, new Promise((_r, rej) => setTimeout(() => { late = true; rej(new Error('timeout')); }, HOLD_WAIT_MS))]);
+    dEvent('film-hold', { w: h.width, h: h.height });
+    return s;
+  } catch (e) {
+    dEvent('film-hold', { failed: e.name + ': ' + e.message });
+    return null;
+  }
+}
+const stopTracks = (s) => s?.getTracks().forEach((t) => t.stop());
+
 // Qaytarır: tutma alındı?
 async function captureDisplay(wantAudio, fromPicker, film = false) {
+  let hold = null;
   try {
     if (film) {
       // Kino brauzeri: sayt birbaşa tutulur, səs yalnız filmdən
       const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
+      hold = await filmHoldStart();
+      await window.desktop.film.select(); // seçim tutmadan dərhal əvvəl: gözləyərkən başqa mənbə seçilə bilərdi
       const [w, h] = filmHD ? [1920, 1080] : [1600, 900];
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: shareFps() } }, audio });
       setupShare(stream, true, true);
+      S.filmHold = hold;
       return true;
     }
     const opts = {
@@ -33,6 +59,7 @@ async function captureDisplay(wantAudio, fromPicker, film = false) {
     setupShare(await navigator.mediaDevices.getDisplayMedia(opts), wantAudio);
     return true;
   } catch (e) {
+    stopTracks(hold);
     dEvent('capture-error', { name: e.name, film });
     if (fromPicker) sys('Seçilən mənbə tutula bilmədi — pəncərə bağlanıb ola bilər, yenidən cəhd et.', 'warn');
     else if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') sys('Ekran paylaşımı alınmadı: ' + e.message, 'warn');
@@ -79,7 +106,9 @@ function stopShare(notify = true, closeFilm = true) {
   const out = S.screenOut;
   S.screenOut = null;
   if (notify) send({ type: 'screen-stop', id: out?.connectionId });
-  stream.getTracks().forEach((t) => t.stop());
+  stopTracks(stream);
+  stopTracks(S.filmHold);
+  S.filmHold = null;
   if (out) out.close();
   render();
 }

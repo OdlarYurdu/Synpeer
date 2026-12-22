@@ -17,7 +17,6 @@ async function startFilm(raw) {
   el.filmForm.classList.add('busy');
   try {
     await window.desktop.film.open(url, filmHD);
-    await window.desktop.film.select();
     hideModal(el.picker);
     // Tutma alınmadısa gizli Kino pəncərəsi səslə oynamağa davam etməsin (onu bağlamağa düymə də olmazdı)
     if (!(await captureDisplay(true, true, true)) && !S.filmShare) await window.desktop.film.nav('close');
@@ -119,25 +118,33 @@ el.stageVideo.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   try { el.stageVideo.setPointerCapture(e.pointerId); } catch {}
   setFilmKeys(true);
+  sendMove();
   window.desktop.film.input({ type: 'mouseDown', ...p, button: BUTTONS[e.button] || 'left', clickCount: e.detail || 1, modifiers: modsOf(e) });
 });
 el.stageVideo.addEventListener('pointerup', (e) => {
   if (!filmCtl()) return;
+  sendMove();
   const p = filmPoint(e);
   if (p) window.desktop.film.input({ type: 'mouseUp', ...p, button: BUTTONS[e.button] || 'left', clickCount: e.detail || 1, modifiers: modsOf(e) });
 });
-let moveQueued = null;
+// Siçan hərəkəti sayta saniyədə ən çox ~20 dəfə gedir (sonuncu yer həmişə çatır): hər hərəkət saytı səhifəni yenidən çəkməyə
+// məcbur edir və zəif videokartda video donurdu. Klik/buraxma gözləmir — əvvəl gözləyən hərəkət, sonra klik göndərilir.
+const MOVE_MS = 50;
+let moveQueued = null, moveTimer = 0, moveLast = 0;
+function sendMove() {
+  clearTimeout(moveTimer);
+  moveTimer = 0;
+  const ev = moveQueued;
+  moveQueued = null;
+  const p = ev && filmCtl() && filmPoint(ev);
+  if (!p) return;
+  moveLast = performance.now();
+  window.desktop.film.input({ type: 'mouseMove', ...p, modifiers: modsOf(ev, ev.buttons) });
+}
 el.stageVideo.addEventListener('pointermove', (e) => {
   if (!filmCtl()) return;
-  const first = !moveQueued;
   moveQueued = e;
-  if (!first) return;
-  requestAnimationFrame(() => {
-    const ev = moveQueued;
-    moveQueued = null;
-    const p = ev && filmPoint(ev);
-    if (p) window.desktop.film.input({ type: 'mouseMove', ...p, modifiers: modsOf(ev, ev.buttons) });
-  });
+  if (!moveTimer) moveTimer = setTimeout(sendMove, Math.max(0, MOVE_MS - (performance.now() - moveLast)));
 });
 el.stageVideo.addEventListener('wheel', (e) => {
   if (!filmCtl()) return;

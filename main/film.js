@@ -34,6 +34,36 @@ function filmFitSize() {
   const width = Math.max(z < 1 ? 480 : 640, Math.floor(maxW / 16) * 16);
   return { width, height: (width / 16) * 9 };
 }
+// Tutulan sayt "tam ekran"a keçəndə Chromium səhifəni tutmanın istədiyi ölçüyə (1920×1080 DIP, ekrana sığan qədər) açır:
+// 250% miqyasda bu, 3840×2160 real pikseldir — videokart 4 dəfə artıq çəkir və video donur. Ölçünü BİRİNCİ tutma təyin
+// etdiyi üçün pəncərə əvvəlcə bu ölçüdə kiçik "tutucu" açır (bax: share.js filmHoldStart). null — miqyas yoxdur, lazım deyil.
+// Bu ölçü paylaşım bitənə qədər dəyişmir, Kino isə başqa monitora keçə bilər: ona görə ən kiçik miqyas götürülür (250% + 100%
+// monitorlarda tutucu açılmır, yoxsa 100%-lik monitorda tam ekran 640×360 çəkilərdi).
+const minScale = () => { try { return Math.min(...screen.getAllDisplays().map((d) => d.scaleFactor)); } catch { return 1; } };
+function holdSize(q = filmQ, scale = minScale()) {
+  if (!(scale > 1 && scale < Infinity)) return null;
+  const width = Math.floor(FILM_TARGET[q].width / Math.min(4, scale) / 16) * 16;
+  return { width, height: (width / 16) * 9 };
+}
+// Tutucunun icazəsini Chromium tutulan səhifənin (Kino-nun) sessiyasından soruşur. Saytlara orada yalnız tam ekran icazəlidir;
+// tutucuya isə birdəfəlik, qısa müddətli icazə verilir və yalnız sorğu tətbiqin öz pəncərəsindən gələndə (saytın sorğusunda
+// securityOrigin saytın öz ünvanıdır, file:// ola bilməz).
+const HOLD_TTL_MS = 10000;
+let holdAsked = 0;
+function hold(requester) {
+  const size = filmAlive() && holdSize();
+  if (!size) return null;
+  const id = S.film.webContents.getMediaSourceId(requester);
+  holdAsked = Date.now();
+  return { id, ...size };
+}
+function takeHold(wc, permission, d) {
+  if (permission !== 'display-capture' || !holdAsked || !filmAlive() || wc !== S.film.webContents) return false;
+  if (d?.securityOrigin !== 'file:///' || d.mediaTypes?.join() !== 'video') return false;
+  const fresh = Date.now() - holdAsked < HOLD_TTL_MS;
+  holdAsked = 0;
+  return fresh;
+}
 function fitFilm() {
   if (!filmAlive()) return;
   const { width, height } = filmFitSize();
@@ -47,8 +77,10 @@ function applyZoom() {
   const wc = S.film.webContents;
   let z = filmZoom();
   // Sayt öz "tam ekran"ındadırsa Chromium səhifəni ekran ölçüsünə açır (pəncərədən böyük): zoom faktiki enə görə
-  // seçilir ki, sayt yenə 1600/1920 enində düzülsün, düymələri kiçilməsin. (Bu halda real piksel sayı azalmır.)
-  if (z < 1 && filmVP) z = Math.min(1, Math.max(z, filmVP.w / FILM_TARGET[filmQ].width));
+  // seçilir ki, sayt yenə 1600/1920 enində düzülsün, düymələri kiçilməsin. Ayrıca pəncərədə də: tutucu səhifəni kiçik açır
+  // (holdSize), zoom 1 qalsa düymələr həddən böyük olardı.
+  if (filmFS && filmVP && filmDisplay()?.scaleFactor > 1) z = Math.min(1, Math.max(0.25, filmVP.w / FILM_TARGET[filmQ].width));
+  else if (z < 1 && filmVP) z = Math.min(1, Math.max(z, filmVP.w / FILM_TARGET[filmQ].width));
   if (Math.abs((wc.getZoomFactor() || 1) - z) > 0.005) wc.setZoomFactor(z);
 }
 
@@ -71,7 +103,7 @@ function setupFilmSession() {
     cb({ requestHeaders: h });
   });
   // Saytlara kamera/mikrofon/bildiriş/yer və s. verilmir — yalnız tam ekran
-  fs.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'));
+  fs.setPermissionRequestHandler((wc, permission, cb, d) => cb(permission === 'fullscreen' || takeHold(wc, permission, d)));
   fs.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
   fs.setDisplayMediaRequestHandler((_req, cb) => cb({}));
   fs.on('will-download', (ev) => ev.preventDefault()); // fayl yükləmələri bloklanır
@@ -227,6 +259,9 @@ function ensureFilm() {
     sendFilmState();
   });
   wc.on('did-navigate', media.onNavigated);
+  wc.on('did-navigate', () => { filmFS = false; });
+  wc.on('enter-html-full-screen', () => { filmFS = true; });
+  wc.on('leave-html-full-screen', () => { filmFS = false; });
   for (const ev of ['did-navigate', 'dom-ready']) wc.on(ev, applyZoom);
   // Saytın "tam ekran"ı səhifənin ölçüsünü dəyişə bilər — kliklər üçün real ölçünü yenilə
   for (const ev of ['did-finish-load', 'enter-html-full-screen', 'leave-html-full-screen']) {
@@ -264,6 +299,7 @@ function ensureFilm() {
   film.showInactive();
   filmParked = true;
   filmVP = null;
+  filmFS = false;
   fitFilm(); // miqyas indi dəqiq məlumdur
   vpTimer = setInterval(refreshViewport, 5000);
   media.startMediaPoll();
@@ -273,6 +309,7 @@ function ensureFilm() {
 // Səhifənin real ölçüsü (DIP). Pəncərə ölçüsü ilə həmişə eyni deyil: tutulan tab "tam ekran"a keçəndə
 // Chromium səhifəni tutma nisbətinə görə yenidən ölçür. Təcrid olunmuş dünyada oxunur (sayt saxtalaşdıra bilmir).
 let filmVP = null;
+let filmFS = false; // sayt öz "tam ekran"ındadır
 async function refreshViewport() {
   if (!filmAlive()) return;
   try {
@@ -351,7 +388,9 @@ function setAdblock(on) {
 }
 function diagInfo() {
   if (!filmAlive()) return null;
-  return { size: S.film.getContentSize(), viewport: filmVP, zoom: S.film.webContents.getZoomFactor(), scale: filmDisplay()?.scaleFactor, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
+  const scale = filmDisplay()?.scaleFactor;
+  const drawn = filmVP && scale ? [Math.round(filmVP.w * scale), Math.round(filmVP.h * scale)] : null; // real çəkilən piksel
+  return { size: S.film.getContentSize(), viewport: filmVP, drawn, fullscreen: filmFS, zoom: S.film.webContents.getZoomFactor(), scale, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
 }
 
-module.exports = { firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };
+module.exports = { hold, takeHold, holdSize, firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };

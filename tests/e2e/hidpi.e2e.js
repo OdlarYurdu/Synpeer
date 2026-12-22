@@ -15,9 +15,11 @@ async function run(dsf) {
   await win.evaluate(() => window.desktop.film.open('http://127.0.0.1:8766/fs/'));
   await win.waitForTimeout(1500);
   await win.evaluate(() => window.desktop.film.select());
-  await win.evaluate(async () => {
+  const held = await win.evaluate(async () => {
+    window.__hold = await filmHoldStart(); // tətbiqin öz ardıcıllığı: əvvəl kiçik tutucu, sonra əsas tutma
     const s = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1600 }, height: { ideal: 900 }, frameRate: { ideal: 30 } }, audio: true });
     const v = document.createElement('video'); v.muted = true; v.srcObject = s; await v.play(); window.__v = v;
+    return !!window.__hold;
   });
   const fw = (fn, arg) => app.evaluate(({ BrowserWindow }, [fn, arg]) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http')); return eval(fn)(w, arg); }, [fn.toString(), arg]);
   const measure = async (label) => {
@@ -37,6 +39,7 @@ async function run(dsf) {
     const hit = await fw((w) => w.webContents.executeJavaScript('window.__hit||0'));
     ok(hit > 0, `${label} siçan hədəfə düşür ` + JSON.stringify({ content: m.content, fs: m.fs, page: { iw: m.page.iw, ih: m.page.ih, dpr: m.page.dpr, fsEl: m.page.fsEl }, frame: [f.vw, f.vh], realTarget: [m.page.r.left, m.page.r.top, m.page.r.right, m.page.r.bottom].map(Math.round), mappedTarget: mapped }));
   };
+  ok(held === (Number(dsf) > 1), `dsf=${dsf}: ölçü tutucusu ${held ? 'açıldı' : 'lazım deyil'}`);
   await measure(`dsf=${dsf} normal:`);
   const px = await fw(async (w) => { const p = await w.webContents.executeJavaScript('[innerWidth, innerHeight, devicePixelRatio]'); return { css: p.slice(0, 2), dpr: p[2], content: w.getContentSize() }; });
   const real = Math.round(px.content[0] * Number(dsf));
@@ -45,6 +48,9 @@ async function run(dsf) {
   await measure(`dsf=${dsf} fullscreen:`);
   const fsw = await fw((w) => w.webContents.executeJavaScript('innerWidth'));
   ok(fsw >= 1400 && fsw <= 1700, `dsf=${dsf}: saytın tam ekranında səhifə eni ${fsw} (düymələr kiçilmir)`);
+  // devicePixelRatio saytda məhdudlaşdırılıb (film-guard.js) — real piksel zoom və miqyasdan hesablanır
+  const fpx = (await fw((w) => w.webContents.executeJavaScript('innerWidth').then((x) => x * w.webContents.getZoomFactor()))) * Number(dsf);
+  ok(fpx >= 1500 && fpx <= 1620, `dsf=${dsf}: tam ekranda real çəkilən en ${Math.round(fpx)} px (≤1600, 4K çəkilmir)`);
   await fw((w) => w.webContents.executeJavaScript('document.exitFullscreen().then(()=>1)', true));
   await measure(`dsf=${dsf} exit:`);
   // Ayrıca pəncərə: istifadəçinin verdiyi ölçü gizlədib-göstərəndən sonra qalır, gizlidə isə sayt yenə öz enindədir
@@ -59,6 +65,23 @@ async function run(dsf) {
   const b = await fw((w) => w.getBounds());
   ok(Math.abs(z1 - 1) < 0.01 && Math.abs(a.width - b.width) <= 4 && Math.abs(a.height - b.height) <= 4 && Math.abs(a.x - b.x) <= 4, `dsf=${dsf}: ayrıca pəncərənin ölçüsü və yeri qalır ` + JSON.stringify([a, b]));
   ok(hid >= 1200 && hid <= 1620, `dsf=${dsf}: gizlədiləndə sayt eni ${hid}`);
+  // Ayrıca pəncərədə saytın tam ekranı: düzülüş və siçan yenə düzdür
+  await fw((w) => w.webContents.executeJavaScript('document.getElementById("p").requestFullscreen().then(()=>1)', true));
+  await measure(`dsf=${dsf} ayrıca pəncərə, fullscreen:`);
+  const sfs = await fw((w) => w.webContents.executeJavaScript('innerWidth'));
+  ok(sfs >= 1400 && sfs <= 1700, `dsf=${dsf}: ayrıca pəncərənin tam ekranında səhifə eni ${sfs}`);
+  // Tətbiq icazə istəyib gözləyərkən sayt ekranı tuta bilməz, tətbiqin haqqı isə qalır
+  if (Number(dsf) > 1) {
+    const g = await win.evaluate(async () => { window.__h = await window.desktop.film.hold(); return !!window.__h; });
+    const site = await fw((w) => w.webContents.executeJavaScript('navigator.mediaDevices.getUserMedia({ video: { mandatory: { chromeMediaSource: "desktop" } } }).then(() => "ok", (e) => e.name)', true));
+    const own = await win.evaluate(() => navigator.mediaDevices.getUserMedia({ video: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: window.__h.id } } }).then((s) => { s.getTracks().forEach((t) => t.stop()); return 'ok'; }, (e) => e.name));
+    ok(g && site === 'NotAllowedError' && own === 'ok', `dsf=${dsf}: açıq icazədən sayt istifadə edə bilmir (sayt: ${site}, tətbiq: ${own})`);
+  }
+  // Tətbiqin öz yolu: Kino paylaşımı tutucunu açır, paylaşım bitəndə o da bağlanır
+  await win.evaluate(() => { window.__v.srcObject.getTracks().concat(window.__hold?.getTracks() || []).forEach((t) => t.stop()); S.inRoom = true; return startFilm('http://127.0.0.1:8766/fs/'); });
+  await win.waitForTimeout(500);
+  const life = await win.evaluate(() => { const h = S.filmHold, on = !!S.filmShare, a = h?.getTracks()[0].readyState; stopShare(); return { on, a, b: h?.getTracks()[0].readyState, left: S.filmHold }; });
+  ok(life.on && life.left === null && (Number(dsf) > 1 ? life.a === 'live' && life.b === 'ended' : !life.a), `dsf=${dsf}: tutucu paylaşımla açılıb-bağlanır ` + JSON.stringify(life));
   await app.close();
 }
 (async () => {

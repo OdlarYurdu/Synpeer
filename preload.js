@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('desktop', {
     open: (url, hd) => ipcRenderer.invoke('film-open', String(url), typeof hd === 'boolean' ? hd : undefined),
     nav: (action) => ipcRenderer.invoke('film-nav', String(action)),
     select: () => ipcRenderer.invoke('film-select'),
+    hold: () => ipcRenderer.invoke('film-hold'),
     state: () => ipcRenderer.invoke('film-state'),
     adblock: (on) => ipcRenderer.invoke('film-adblock', on === true),
     media: (action, value) => ipcRenderer.invoke('film-media', String(action), value === undefined ? undefined : Number(value)),

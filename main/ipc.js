@@ -21,7 +21,7 @@ const DIAG_PER_SEC = 30; // pəncərə jurnalı doldurmasın
 const DIAG_SNAP_MAX = 256 * 1024; // saniyəlik media statistikası (JSON) — bundan böyüyü atılır
 const DIAG_EVENT_MAX = 4096;
 const DIAG_SAVE_MAX = 80e6;
-const FILM_INPUT_PER_SEC = 600; // siçan hərəkəti ekran tezliyi qədərdir (60–240/san); bundan çoxu sui-istifadədir
+const FILM_INPUT_PER_SEC = 600; // siçan ~20/san, təkər və klaviatura ekran tezliyi qədər; bundan çoxu sui-istifadədir
 
 // Saniyəlik sayğac: limiti keçən mesajlar sakitcə atılır
 function rateLimit(max) {
@@ -51,6 +51,7 @@ function registerIpc() {
     return film.nav(action);
   });
   ipcMain.handle('film-select', (e) => { assertApp(e); capture.selectFilm(); });
+  ipcMain.handle('film-hold', (e) => { assertApp(e); return film.hold(e.sender); });
   ipcMain.handle('film-media', (e, action, value) => {
     assertApp(e);
     if (typeof action !== 'string' || !media.MEDIA_ACTIONS.has(action)) throw new Error('bad action');

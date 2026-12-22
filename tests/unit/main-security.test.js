@@ -193,3 +193,46 @@ test('flood: diaqnostika jurnalı saniyədə 30 sətir, uzun sətir kəsilir', (
   const lim = ipc.rateLimit(3);
   assert.deepStrictEqual([lim(), lim(), lim(), lim()], [true, true, true, false]);
 });
+
+test('ölçü tutucusu: ölçü miqyasa görə, icazə birdəfəlik və yalnız tətbiqin öz sorğusuna', () => {
+  // 1920×1080 real pikselə çevrilən ölçü; miqyas yoxdursa tutucu lazım deyil
+  assert.strictEqual(film.holdSize(1080, 1), null);
+  assert.strictEqual(film.holdSize(1080, undefined), null);
+  assert.deepStrictEqual(film.holdSize(1080, 2.5), { width: 768, height: 432 });
+  assert.deepStrictEqual(film.holdSize(900, 2.5), { width: 640, height: 360 });
+  assert.deepStrictEqual(film.holdSize(1080, 1.25), { width: 1536, height: 864 });
+  for (const q of [900, 1080]) for (const s of [1.1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5, 4]) {
+    const h = film.holdSize(q, s), real = h.width * s;
+    assert.ok(Number.isInteger(h.height) && h.width * 9 === h.height * 16, `${q}@${s} 16:9`);
+    assert.ok(real <= (q * 16) / 9 && real > (q * 16) / 9 - 16 * s, `${q}@${s}: ${real}`);
+  }
+  const { electron } = require('./electron-stub');
+  const own = { mediaTypes: ['video'], securityOrigin: 'file:///', requestingUrl: 'https://www.youtube.com/' };
+  const displays = (...s) => { electron.screen.getAllDisplays = () => s.map((scaleFactor) => ({ scaleFactor })); };
+  // Miqyasları fərqli monitorlar: Kino hansına keçsə də görüntü hədəfdən kiçik çəkilməməlidir
+  displays(2.5, 1); assert.strictEqual(film.holdSize(1080), null);
+  displays(2.5, 1.5); assert.deepStrictEqual(film.holdSize(1080), { width: 1280, height: 720 });
+  displays(); assert.strictEqual(film.holdSize(1080), null);
+  displays(2.5);
+  const now = Date.now;
+  try {
+    assert.strictEqual(film.hold({}), null); // Kino açıq deyil
+    S.film = new FakeWin({});
+    const wc = S.film.webContents;
+    wc.getMediaSourceId = () => 'tab-id';
+    assert.strictEqual(film.takeHold(wc, 'display-capture', own), false); // soruşulmayıb
+    assert.deepStrictEqual(film.hold({}), { id: 'tab-id', width: 640, height: 360 });
+    // Sayt, başqa pəncərə, səsli və ya kamera sorğusu — rədd, tətbiqin haqqı qalır
+    assert.strictEqual(film.takeHold(wc, 'display-capture', { ...own, securityOrigin: 'https://www.youtube.com/' }), false);
+    assert.strictEqual(film.takeHold(wc, 'display-capture', { ...own, mediaTypes: ['audio', 'video'] }), false);
+    assert.strictEqual(film.takeHold(wc, 'media', own), false);
+    assert.strictEqual(film.takeHold({}, 'display-capture', own), false);
+    assert.strictEqual(film.takeHold(wc, 'display-capture', undefined), false);
+    assert.strictEqual(film.takeHold(wc, 'display-capture', own), true);
+    assert.strictEqual(film.takeHold(wc, 'display-capture', own), false); // birdəfəlik
+    film.hold({});
+    const t = now();
+    Date.now = () => t + 11000;
+    assert.strictEqual(film.takeHold(wc, 'display-capture', own), false); // vaxtı keçib
+  } finally { Date.now = now; delete electron.screen.getAllDisplays; S.film = null; }
+});

@@ -177,6 +177,23 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await win.waitForTimeout(500);
     log = await filmLog();
     ok(log.scrollY > 100, `Siçan təkəri səhifəni sürüşdürür (scrollY=${log.scrollY})`);
+    // Siçan seyrəldilir: ~100 hərəkətdən sayta saniyədə ən çox ~20-si gedir, amma sonuncu yer və klikdən əvvəlki yer dəqiq çatır
+    await filmEval('window.__mv = []; document.addEventListener("mousemove", (e) => window.__mv.push(["m", e.clientX])); document.addEventListener("mousedown", (e) => window.__mv.push(["d", e.clientX])); 1');
+    const t0 = Date.now();
+    for (let i = 0; i <= 100; i++) { await win.mouse.move(r.x + r.w * (0.3 + 0.004 * i), r.y + r.h * 0.5); if (i % 4 === 0) await win.waitForTimeout(16); }
+    const sec = (Date.now() - t0) / 1000;
+    await win.waitForTimeout(300);
+    const mv = await filmEval('window.__mv');
+    ok(mv.length >= 3 && mv.length <= sec * 20 + 3, `Siçan hərəkəti seyrəldilir: ${sec.toFixed(1)} s-də 101 hərəkətdən ${mv.length}-i sayta getdi`);
+    ok(Math.abs(mv.at(-1)[1] - 1600 * 0.7) < 6, `Sonuncu yer çatır: ${mv.at(-1)[1]} ≈ 1120`);
+    await win.mouse.move(r.x + r.w * 0.55, r.y + r.h * 0.5); await win.mouse.move(r.x + r.w * 0.6, r.y + r.h * 0.5); await win.mouse.down(); await win.mouse.up();
+    await win.waitForTimeout(300);
+    const dn = await filmEval('window.__mv');
+    const di = dn.findIndex((x) => x[0] === 'd');
+    ok(di > 0 && dn[di - 1][0] === 'm' && Math.abs(dn[di][1] - 960) < 6 && Math.abs(dn[di - 1][1] - 960) < 6, 'Klikdən əvvəl siçan həmin yerə çatır: ' + JSON.stringify(dn.slice(di - 1, di + 1)));
+    // Kino-dakı sayta kamera, mikrofon və ekran icazəsi yoxdur (ölçü tutucusunun icazəsi yalnız tətbiqindir)
+    const den = await filmEval('Promise.all([{ video: true }, { audio: true }, { video: { mandatory: { chromeMediaSource: "desktop" } } }].map((c) => navigator.mediaDevices.getUserMedia(c).then((s) => { s.getTracks().forEach((t) => t.stop()); return "ok"; }, (e) => e.name)))');
+    ok(den.length === 3 && den.every((x) => x !== 'ok'), 'Sayt kamera/mikrofon/ekran ala bilmir: ' + den.join(', '));
     await win.click('#chatBtn');
     ok(await win.evaluate(() => !S.filmKeys), 'Kənara klik → klaviatura tətbiqə qayıdır');
     await win.click('#chatClose');
@@ -427,7 +444,12 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
       await win.waitForFunction(() => el.diagBody.querySelectorAll('dt').length > 0, null, { timeout: 5000 });
     }
     await win.click('#diagTabs [data-tab="yt"]');
-    await win.waitForFunction(() => /\d+x\d+/.test(el.diagBody.textContent), null, { timeout: 8000 });
+    await win.waitForFunction(() => /\d+x\d+/.test(el.diagBody.textContent), null, { timeout: 8000 }).catch(async (e) => {
+      const pg = await filmEval('({ u: location.href, v: [...document.querySelectorAll("video,iframe")].map((x) => x.tagName + " " + (x.src || "")) })').catch((x) => x.message);
+      console.log('DEBUG panel:', (await win.textContent('#diagBody')).slice(0, 400), '| səhifə:', JSON.stringify(pg));
+      await win.click('#diagClose'); // sonrakı testlər panelin altında qalmasın
+      throw e;
+    });
     ok(true, 'Paneldə 6 bölmə var; YouTube bölməsi Kino pleyerinin ölçüsünü göstərir');
     await win.click('#diagCopy');
     await win.waitForFunction(() => el.diagStatus.textContent.includes('Kopyalandı'), null, { timeout: 20000 });
