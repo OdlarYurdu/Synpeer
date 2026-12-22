@@ -91,7 +91,8 @@
       this.ws = ws;
       ws.onopen = () => {
         if (this.owner.closed) { ws.close(); return; }
-        ws.send(JSON.stringify(['REQ', this.sub, { kinds: [KIND], '#t': [this.owner.keys.topic], since: Math.floor(Date.now() / 1000), limit: 0 }]));
+        // −30 san: partnyorun kompüter saatı geridirsə, relay onun mesajlarını atmasın (aşağıdakı yoxlama ilə eyni ehtiyat)
+        ws.send(JSON.stringify(['REQ', this.sub, { kinds: [KIND], '#t': [this.owner.keys.topic], since: Math.floor(Date.now() / 1000) - 30, limit: 0 }]));
       };
       ws.onmessage = (e) => {
         let m;

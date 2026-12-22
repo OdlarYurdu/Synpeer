@@ -26,7 +26,7 @@ const DM = {
     const pickS = (o) => ({ w: o.width, h: o.height, fps: o.frameRate, surface: o.displaySurface, cursor: o.cursor, resizeMode: o.resizeMode });
     this.capture = {
       source: film ? 'Kino (tab capture)' : settings.displaySurface === 'monitor' ? 'Ekran' : settings.displaySurface === 'window' ? 'Pəncərə' : settings.displaySurface === 'browser' ? 'Tab' : settings.displaySurface || 'naməlum',
-      film: !!film, targetFps: 30, settings: pickS(settings),
+      film: !!film, targetFps: shareFps(), settings: pickS(settings),
       caps: { maxW: caps.width?.max, maxH: caps.height?.max, maxFps: caps.frameRate?.max },
       contentHint: v.contentHint || null, startedAt: Date.now(), restarts: (this.capture?.restarts || 0) + 1,
     };
@@ -173,6 +173,7 @@ async function diagCollect() {
     media.error = DiagLib.NA('failed', e.message);
     if (DM.lastErr !== e.message) { DM.lastErr = e.message; dEvent('diag-collect-error', String(e.message).slice(0, 200)); }
   }
+  try { qualityTick(media); } catch (e) { console.warn('quality tick', e); }
   collectRest(media);
   // Bağlantı keyfiyyəti göstəricisi (2 saniyədən bir) — eyni statistika ilə
   if (DM.tick % 2 === 0) pollStats(reports);

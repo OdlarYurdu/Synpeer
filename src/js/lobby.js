@@ -10,16 +10,23 @@ el.nameInput.value = store.get('wp-name') || '';
 S.micOn = store.get('wp-mic') !== '0';
 S.camOn = store.get('wp-cam') !== '0';
 
+// Kamera yavaş açılırsa istifadəçi bu vaxt otağa girə, kameranı söndürə bilər: gələn track-lər indiki vəziyyətə uyğun qoyulur
+let previewPending = false;
 async function startPreview() {
-  const stream = await acquire(true, S.camOn);
-  if (S.inRoom) { stream?.getTracks().forEach((t) => t.stop()); return; }
-  if (stream) stream.getTracks().forEach((t) => S.localStream.addTrack(t));
+  previewPending = true;
+  let stream;
+  try { stream = await acquire(true, S.camOn); } finally { previewPending = false; }
+  for (const t of stream?.getTracks() || []) {
+    if (realTrack(t.kind) || (t.kind === 'video' && !S.camOn)) t.stop();
+    else swapLocalTrack(t.kind, t);
+  }
   S.hasMicDevice = !!realTrack('audio');
   if (!realTrack('video')) S.camOn = false;
   applyMicEnabled();
-  Meters.setLocal(realTrack('audio'));
-  renderPreview();
+  if (S.inRoom && !S.hasMicDevice) noMicNote();
+  mediaChanged();
 }
+const noMicNote = () => sys('Mikrofon tapılmadı — yalnız eşidə bilərsən.', 'warn');
 
 function renderPreview() {
   const v = realTrack('video');
@@ -80,7 +87,7 @@ async function join() {
     paintMine();
     addRecent(room);
     el.localCam.srcObject = S.localStream;
-    if (!S.hasMicDevice) sys('Mikrofon tapılmadı — yalnız eşidə bilərsən.', 'warn');
+    if (!S.hasMicDevice && !previewPending) noMicNote();
     applyVolumes();
     render();
     wake();

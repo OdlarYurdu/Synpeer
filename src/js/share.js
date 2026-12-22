@@ -11,18 +11,19 @@ function toggleShare() {
   else captureDisplay(true, false);
 }
 
+// Qaytarır: tutma alındı?
 async function captureDisplay(wantAudio, fromPicker, film = false) {
   try {
     if (film) {
       // Kino brauzeri: sayt birbaşa tutulur, səs yalnız filmdən
       const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
       const [w, h] = filmHD ? [1920, 1080] : [1600, 900];
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } }, audio });
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: shareFps() } }, audio });
       setupShare(stream, true, true);
-      return;
+      return true;
     }
     const opts = {
-      video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: { frameRate: { ideal: shareFps() }, width: { ideal: 1920 }, height: { ideal: 1080 } },
       // Film səsi üçün emal söndürülür; restrictOwnAudio — tətbiqin öz səsini (partnyorun səsi) çıxarır
       audio: wantAudio
         ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true, channelCount: 2 }
@@ -30,9 +31,12 @@ async function captureDisplay(wantAudio, fromPicker, film = false) {
     };
     if (!isDesktop) Object.assign(opts, { systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
     setupShare(await navigator.mediaDevices.getDisplayMedia(opts), wantAudio);
+    return true;
   } catch (e) {
+    dEvent('capture-error', { name: e.name, film });
     if (fromPicker) sys('Seçilən mənbə tutula bilmədi — pəncərə bağlanıb ola bilər, yenidən cəhd et.', 'warn');
     else if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') sys('Ekran paylaşımı alınmadı: ' + e.message, 'warn');
+    return false;
   }
 }
 
@@ -41,8 +45,7 @@ function setupShare(stream, wantAudio, film = false) {
   S.screenStream = stream;
   S.filmShare = film;
   S.shareStartedAt = Date.now();
-  S.lowQ = 0;
-  S.lowQWarned = false;
+  Q.warned = false;
   const v = stream.getVideoTracks()[0];
   DM.captureStart(stream, film);
   if (v) {
@@ -66,12 +69,13 @@ function stopShare(notify = true, closeFilm = true) {
   const stream = S.screenStream;
   if (!stream) return;
   S.screenStream = null;
+  qualityStop();
+  dEvent('share-stop', { sec: Math.round((Date.now() - S.shareStartedAt) / 1000), film: S.filmShare });
   if (S.filmShare) {
     S.filmShare = false;
     setFilmKeys(false);
     if (closeFilm && hasFilm) window.desktop.film.nav('close').catch(() => {});
   }
-  dEvent('share-stop', { sec: Math.round((Date.now() - S.shareStartedAt) / 1000), film: S.filmShare });
   const out = S.screenOut;
   S.screenOut = null;
   if (notify) send({ type: 'screen-stop', id: out?.connectionId });
@@ -98,6 +102,9 @@ function showPickerKind() {
   else loadSources();
 }
 
+// Növbəti paylaşımın kadr sürəti (kompüter çatdırmasa quality.js özü 30-a qayıdır)
+el.fpsCheck.checked = shareFps() === 60;
+el.fpsCheck.onchange = () => store.set('wp-fps', el.fpsCheck.checked ? '60' : '30');
 
 el.pickerClose.onclick = () => hideModal(el.picker);
 el.picker.addEventListener('mousedown', (e) => e.target === el.picker && hideModal(el.picker));

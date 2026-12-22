@@ -50,9 +50,10 @@ if (window.ResizeObserver) { const ro = new ResizeObserver(queueLayout); ro.obse
 
 function renderMedia() {
   const on = mediaVisible();
+  // Saniyədə 4 dəfə çağırılır: düzən yalnız panel görünəndə/itəndə yenidən hesablanır (ölçü dəyişməsini ResizeObserver tutur)
+  if (el.mediaBar.classList.contains('hidden') === on) queueLayout();
   el.mediaBar.classList.toggle('hidden', !on);
   el.stage.classList.toggle('has-media', on);
-  queueLayout();
   if (!on) return;
   const paused = M.st.paused;
   setIcon(el.mbPlay, paused ? 'play' : 'pause');
@@ -126,6 +127,8 @@ el.mbSeek.addEventListener('change', () => {
   if (M.st?.d) mediaCmd('seekTo', Math.round((Number(el.mbSeek.value) / 1000) * M.st.d));
   el.mbSeek.blur();
 });
+// Dəyər dəyişmədən buraxılsa 'change' gəlmir — xətt donub qalmasın ('change' varsa, o əvvəl işləyir)
+for (const ev of ['pointerup', 'pointercancel', 'blur']) el.mbSeek.addEventListener(ev, () => setTimeout(() => { M.seeking = false; }, 0));
 el.mbCount.onclick = () => { send({ type: 'cd' }); startCountdown(); };
 if (hasFilm) {
   window.desktop.film.onMedia((st) => {

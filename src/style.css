@@ -461,7 +461,7 @@ body.idle .toasts { bottom: 24px !important; }
    Modallar
    ========================================================================== */
 .modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px;
-  background: rgba(0, 0, 0, 0.6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); animation: fade .2s; }
+  background: rgba(0, 0, 0, 0.72); animation: fade .2s; }
 @keyframes fade { from { opacity: 0; } }
 .modal-card { width: min(520px, 100%); max-height: 88vh; display: flex; flex-direction: column; gap: 16px; padding: 22px;
   border-radius: 24px; background: var(--surface-solid); border: 1px solid var(--line-2); box-shadow: 0 40px 100px -20px #000;
@@ -726,3 +726,11 @@ body:has(#room:not(.hidden)) .update-bar { top: auto; bottom: 92px; }
 .diag-consent-actions { flex-wrap: wrap; }
 .diag-consent-actions .btn { white-space: nowrap; flex: 1 1 auto; }
 .diag-status { min-height: 1.2em; opacity: .8; }
+
+/* ---------- Otaqda bulanıqlıq yoxdur ----------
+   backdrop-filter altındakı video hər kadrda yenidən bulanıqlaşdırılır — zəif videokartda film kadr itirir.
+   Lobbidə (video yoxdur) qalır; otaqda səthlər əvəzinə daha qeyri-şəffafdır. */
+.room { --blur: none; --surface: color-mix(in srgb, var(--surface-solid) 94%, transparent); }
+.room .chip, .room .status, .room .tile-label, .room .osd, .room .stage-label { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.room .status, .room .tile-label, .room .stage-label, .room .osd { background: rgba(0, 0, 0, 0.72); }
+.room .toast { background: color-mix(in srgb, var(--surface-solid) 90%, transparent); }

@@ -2,6 +2,8 @@
 // Electron prosesləri (CPU/RAM), GPU (Windows sayğacları: Synpeer-in hansı GPU-da, hansı mühərriklə işlədiyi;
 // NVIDIA üçün nvidia-smi: NVENC/NVDEC yükü), pəncərənin media statistikası, Kino/YouTube pleyeri.
 // Hadisələr: proses düşmələri, enerji/termal, pəncərə vəziyyəti, şəbəkə interfeysi dəyişiklikləri.
+// Windows sayğacları (PowerShell) və nvidia-smi özləri də prosessor yeyir: davamlı yox, yalnız panel açıq olanda və
+// paylaşımda qısa "nümunə" kimi işləyir (başlayandan sonra, keyfiyyət düşəndə, 5 dəqiqədən bir — hər dəfə 20 san).
 // "Tam diaqnostika" söndürülə bilər (Windows sayğacları + nvidia-smi + Wi-Fi sorğusu dayanır).
 'use strict';
 const os = require('os');
@@ -26,7 +28,7 @@ const st = {
   timer: null, started: false, deep: false, panelAt: 0, // deep: saxlanmış seçim pəncərədən gəlir (diag-opts)
   rnd: null, rndAt: 0, yt: null, ytAt: 0, ytPrev: null, ytUsed: 0, pids: new Set(),
   nv: null, nvAt: 0, nvTimer: null, nvMode: 'full', nvMissing: false,
-  win: null, winAt: 0, ps: null, psRestarts: 0,
+  win: null, winAt: 0, ps: null, psRestarts: 0, probeFrom: 0, probeUntil: 0, probeAt: 0, sample: null,
   wifi: null, wifiTimer: null, dnsMs: null, dnsTimer: null, ifaces: '', ifTimer: null,
   prevCpu: null, windows: {},
 };
@@ -89,6 +91,7 @@ $paths = @('\GPU Engine(*)\Utilization Percentage', '\GPU Adapter Memory(*)\Dedi
   '\Processor(_Total)\% DPC Time', '\Processor(_Total)\% Interrupt Time', '\PhysicalDisk(_Total)\Disk Bytes/sec', '\Memory\Available MBytes', '\Memory\Pages/sec')
 $mode = 'counter'
 function Add($o, $c, $i, $v) { if ($null -eq $v) { return }; [void]$script:items.Add(@{ o = $o; c = $c; i = "$i"; v = [math]::Round([double]$v, 2) }) }
+try { (Get-Process -Id $PID).PriorityClass = 'BelowNormal' } catch {}
 while ($true) {
   # Synpeer çöksə/məcburi bağlansa, bu proses yetim qalmasın
   if (-not (Get-Process -Id $env:SYNPEER_PID)) { exit }
@@ -116,9 +119,9 @@ while ($true) {
     if ($d) { Add 'physicaldisk' 'disk bytes/sec' '_total' $d.DiskBytesPersec }
     $m = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
     if ($m) { Add 'memory' 'available mbytes' '' $m.AvailableMBytes; Add 'memory' 'pages/sec' '' $m.PagesPersec }
-    Start-Sleep -Seconds 1
   }
   [Console]::Out.WriteLine((ConvertTo-Json -Compress -Depth 3 -InputObject @{ s = $script:items.ToArray() }))
+  Start-Sleep -Seconds 1
 }
 `;
 const ENG = { '3d': '3D', videodecode: 'VideoDecode', videoencode: 'VideoEncode', copy: 'Copy', videoprocessing: 'VideoProcessing', security: 'Security', overlay: 'Overlay', graphics_1: 'Graphics_1', legacyoverlay: 'Overlay' };
@@ -171,7 +174,7 @@ function counterFail(why) {
   diag.event('M', 'perf-counters-error', String(why).slice(0, 160));
 }
 function startWinCounters() {
-  if (!sysinfo.IS_WIN || st.ps || !st.deep) return;
+  if (!sysinfo.IS_WIN || st.ps || !measuring()) return;
   let p;
   try { p = spawn('powershell.exe', sysinfo.psArgs(WIN_COUNTERS_PS), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SYNPEER_PID: String(process.pid) } }); } catch (e) { counterFail(e.message); return; }
   st.ps = p;
@@ -193,6 +196,7 @@ function startWinCounters() {
       st.psRestarts = 0;
       st.win = parseCounters(j.s, st.pids, sysinfo.dxgiMap());
       st.winAt = Date.now();
+      st.sample = { ...st.sample, at: st.winAt, engines: st.win.engines, adapters: st.win.adapters, ourMemMB: st.win.ourMemMB };
     }
   });
   let err = '';
@@ -202,7 +206,7 @@ function startWinCounters() {
   p.on('close', (code) => {
     if (st.ps !== p) return;
     st.ps = null;
-    if (!st.deep || !st.started) return;
+    if (!st.started || !measuring()) return;
     counterFail(`proses bağlandı (kod ${code}) ${err.trim()}`);
     if (st.psRestarts++ < 3) { diag.event('M', 'perf-counters-restart', { code }); setTimeout(startWinCounters, 5000); }
   });
@@ -215,8 +219,8 @@ function stopWinCounters() {
 
 // ---------------------------------------------------------------------------
 // NVIDIA: nvidia-smi (NVENC/NVDEC yükü, NVENC sessiyaları, temperatur, enerji).
-// Qeyd: hibrid noutbukda nvidia-smi yatmış RTX-i oyada bilər — ona görə yalnız paylaşım/Kino gedəndə və ya
-// diaqnostika paneli açıq olanda sorğulanır (5 san), qalan vaxt toxunulmur.
+// Qeyd: hibrid noutbukda nvidia-smi yatmış RTX-i oyada bilər — ona görə yalnız ölçmə
+// pəncərəsində (panel açıqdır və ya paylaşım nümunəsi) sorğulanır (5 san), qalan vaxt toxunulmur.
 // ---------------------------------------------------------------------------
 const NV_FULL = ['name', 'driver_version', 'utilization.gpu', 'utilization.memory', 'utilization.encoder', 'utilization.decoder', 'temperature.gpu', 'power.draw',
   'memory.used', 'memory.total', 'clocks.gr', 'clocks.mem', 'pstate', 'encoder.stats.sessionCount', 'encoder.stats.averageFps', 'encoder.stats.averageLatency', 'clocks_throttle_reasons.active'];
@@ -257,11 +261,30 @@ async function pollNvidia() {
   const g = parseNvidia(r.out, fields);
   st.nv = g.length ? g[0] : NA('failed', 'boş cavab');
   st.nvAt = Date.now();
+  if (g.length) st.sample = { ...st.sample, at: st.nvAt, nv: g[0] };
+}
+// Ölçmə pəncərəsi: panel açıqdır və ya nümunə vaxtıdır
+const PROBE = { delay: 10000, len: 20000, gap: 60000, every: 300000 };
+const measuring = (now = Date.now()) => st.deep && (now - st.panelAt < 5000 || (now >= st.probeFrom && now < st.probeUntil));
+// Bir nümunə istə; dəqiqədə bir dəfədən çox yox (keyfiyyət pillələri dalbadal dəyişə bilər)
+function probe(why) {
+  const now = Date.now();
+  if (!st.deep || now < st.probeUntil || (st.probeAt && now - st.probeAt < PROBE.gap)) return false;
+  st.probeAt = now;
+  st.probeFrom = now + (why === 'quality-step' ? 0 : PROBE.delay); // paylaşım əvvəlcə oturuşsun
+  st.probeUntil = st.probeFrom + PROBE.len;
+  return true;
+}
+function sharingNow(now = Date.now()) { return !!st.rnd && now - st.rndAt < 3000 && !!(st.rnd.media?.screen || st.rnd.sharing); }
+function updateMeasuring(now) {
+  if (sharingNow(now) && now - st.probeAt > PROBE.every) probe('periodic');
+  if (measuring(now)) { if (!st.ps && st.psRestarts <= 3 && now - (st.psTriedAt || 0) > 5000) { st.psTriedAt = now; startWinCounters(); } }
+  else if (st.ps) stopWinCounters();
 }
 function scheduleNvidia() {
   clearTimeout(st.nvTimer);
   if (!st.started || !st.deep) return;
-  const busy = filmAlive() || Date.now() - st.panelAt < 5000 || (st.rnd && Date.now() - st.rndAt < 3000 && (st.rnd.media?.screen || st.rnd.sharing));
+  const busy = measuring();
   st.nvTimer = setTimeout(async () => {
     if (busy) await pollNvidia().catch((e) => { st.nv = NA('failed', e.message); });
     scheduleNvidia();
@@ -314,15 +337,16 @@ function tick() {
 // Ölçülməyən bölmələrin səbəbi (saniyəlik fayla yazılmır — yalnız panel və hesabatın "son ölçmə"sində)
 function withReasons(s) {
   if (!s) return s;
-  const why = !st.deep ? NA('inactive', 'Tam diaqnostika söndürülüb') : !sysinfo.IS_WIN ? NA('unsupported', 'yalnız Windows') : st.winErr || NA('inactive', 'ilk ölçmə gözlənilir');
+  const why = !st.deep ? NA('inactive', 'Tam diaqnostika söndürülüb') : !sysinfo.IS_WIN ? NA('unsupported', 'yalnız Windows') : st.winErr || NA('inactive', 'yalnız panel açıq olanda və paylaşımda qısa nümunələrlə ölçülür');
   const gpu = { ...(s.gpu || {}) };
-  gpu.nv ??= st.deep ? NA('inactive', 'yalnız paylaşım/Kino gedəndə və ya panel açıq olanda ölçülür') : why;
+  gpu.nv ??= st.deep ? NA('inactive', 'yalnız panel açıq olanda və paylaşımda qısa nümunələrlə ölçülür') : why;
   for (const k of ['engines', 'adapters', 'ourMemMB']) gpu[k] ??= why;
   if (!gpu.engines.na && !Object.keys(gpu.engines).length) gpu.engines = 'hazırda aktiv mühərrik yoxdur (yük < 0.1%)';
   return { ...s, gpu, win: s.win ?? why, sys: { ...s.sys, wifi: s.sys?.wifi ?? why } };
 }
 function sample() {
   const now = Date.now();
+  updateMeasuring(now);
   const cpus = os.cpus();
   const cpu = cpuDelta(st.prevCpu, cpus);
   st.prevCpu = cpus;
@@ -470,7 +494,7 @@ function setDeep(on) {
   if (st.deep === on) return st.deep;
   st.deep = on;
   diag.event('M', 'diag-deep', { on });
-  if (on) { st.psRestarts = 0; startWinCounters(); scheduleNvidia(); checkWifi(); } else { stopWinCounters(); st.win = null; st.winErr = null; st.nv = null; st.wifi = null; }
+  if (on) { st.psRestarts = 0; scheduleNvidia(); checkWifi(); } else { stopWinCounters(); st.win = null; st.winErr = null; st.nv = null; st.wifi = null; }
   return st.deep;
 }
 
@@ -483,6 +507,7 @@ async function report({ maxSnapshots = RING, extra = {} } = {}) {
     system,
     counters: JSON.parse(JSON.stringify(counters)),
     latest: withReasons(ring.at(-1)) || null,
+    gpuSample: st.sample, // son GPU nümunəsi (paylaşım vaxtı ölçülüb; 'at' — vaxtı)
     log: diag.fileStatus(),
     snapshots: ring.slice(-maxSnapshots),
     events: diag.events(),
@@ -494,7 +519,7 @@ async function report({ maxSnapshots = RING, extra = {} } = {}) {
 function live() {
   st.panelAt = Date.now();
   sysinfo.collect(); // gözləmədən: nəticə hazır olanda paneldə görünür
-  return { system: sysinfo.cached() || NA('inactive', 'sistem məlumatı oxunur…'), latest: withReasons(ring.at(-1)) || null, deep: st.deep, counters: { heal: counters.heal, gpuGone: counters.gpuGone, crashes: counters.crashes.length }, windows: windowsState() };
+  return { system: sysinfo.cached() || NA('inactive', 'sistem məlumatı oxunur…'), latest: withReasons(ring.at(-1)) || null, recent: ring.slice(-30), gpuSample: st.sample, deep: st.deep, counters: { heal: counters.heal, gpuGone: counters.gpuGone, crashes: counters.crashes.length }, windows: windowsState() };
 }
 
-module.exports = { start, stop, setDeep, setRenderer, setYt, healEvent, attachWindow, report, live, WIN_COUNTERS_PS, withReasons, cpuDelta, parseCounters, parseNvidia, NV_FULL, NV_BASE, _ring: ring, _counters: counters, _sample: sample };
+module.exports = { probe, measuring, start, stop, setDeep, setRenderer, setYt, healEvent, attachWindow, report, live, WIN_COUNTERS_PS, withReasons, cpuDelta, parseCounters, parseNvidia, NV_FULL, NV_BASE, _ring: ring, _counters: counters, _sample: sample };

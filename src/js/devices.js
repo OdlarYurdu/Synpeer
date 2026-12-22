@@ -17,6 +17,7 @@ async function toggleMic() {
     S.hasMicDevice = true;
     S.micOn = true;
     swapLocalTrack('audio', t);
+    applyMicEnabled();
   } else {
     S.micOn = !S.micOn;
     applyMicEnabled();

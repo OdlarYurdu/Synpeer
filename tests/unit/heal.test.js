@@ -101,3 +101,21 @@ test('bərpadan sonra video donarsa ~7 san ərzində yenidən yenilənir; adi il
   now += 2000; await media._healTick(stalled(), now);
   assert.strictEqual(page.reloads, r2 + 1, '16 san — yeniləndi');
 });
+
+test('heç vaxt cavab verməyən çərçivə pleyer yoxlamasını dondurmur', async () => {
+  const mk = (exec) => ({ detached: false, isDestroyed: () => false, executeJavaScript: exec });
+  const dead = mk(() => new Promise(() => {})); // səhifə keçidində Electron-un verdiyi: nə nəticə, nə xəta
+  const good = mk(async () => ({ area: 1000, t: 5, d: 120, paused: false, ended: false, rs: 4 }));
+  const old = S.film;
+  S.film = { isDestroyed: () => false, webContents: { mainFrame: { framesInSubtree: [dead, good] } } };
+  media.resetFrame();
+  const limit = (p) => Promise.race([p, new Promise((r) => { setTimeout(() => r('dondu'), 6000).unref(); })]);
+  try {
+    const st = await limit(media.filmMedia('get'));
+    assert.notStrictEqual(st, 'dondu');
+    assert.strictEqual(st.d, 120, 'cavab verən çərçivədəki pleyer tapılır');
+    // Tapılmış pleyer çərçivəsinin özü susarsa: yoxlama bitir və yenidən axtarılır
+    good.executeJavaScript = () => new Promise(() => {});
+    assert.deepStrictEqual(await limit(media.filmMedia('get')), { ok: false });
+  } finally { S.film = old; media.resetFrame(); }
+});

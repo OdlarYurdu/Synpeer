@@ -3,7 +3,7 @@
 //   security — etibar sərhədləri və icazələr   window  — tətbiq pəncərəsi
 //   film     — Kino brauzeri pəncərəsi          media   — video idarəsi, avtomatik bərpa
 //   capture  — ekran/Kino tutma                 ipc     — bütün pəncərə ↔ main kanalları
-//   adblock, updater, diag, migrate
+//   gpu      — videokart seçimi                 adblock, updater, diag, migrate
 'use strict';
 
 const path = require('path');
@@ -11,6 +11,7 @@ const { app, BrowserWindow, session, screen } = require('electron');
 const diag = require('./main/diag');
 const perfmon = require('./main/perfmon');
 const film = require('./main/film');
+const gpu = require('./main/gpu');
 const capture = require('./main/capture');
 const { migrateUserData } = require('./main/migrate');
 const { registerIpc } = require('./main/ipc');
@@ -31,6 +32,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   // Köhnə adla ("Watch Party") quraşdırılmış versiyanın ayarları — yalnız quraşdırılmış tətbiqdə, bir dəfə
   if (app.isPackaged) migrated = migrateUserData(path.join(app.getPath('appData'), 'Watch Party'), app.getPath('userData'));
+  gpu.init(); // Chromium açarı — 'ready'-dən əvvəl
   app.on('second-instance', () => {
     if (S.win) {
       if (S.win.isMinimized()) S.win.restore();

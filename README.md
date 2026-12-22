@@ -27,8 +27,9 @@
 
 ## ✨ Əsas imkanlar
 
-- 🎬 **Kino brauzeri**: film tətbiqin içində açılır, arxa fonda dayanmır, keyfiyyət 1080p-yə qədər. Reklam bloklayıcısı da var (🛡️).
+- 🎬 **Kino brauzeri**: film tətbiqin içində açılır, arxa fonda dayanmır, keyfiyyət 1080p-yə, istəsən 60 FPS-ə qədər. Reklam bloklayıcısı da var (🛡️).
 - 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə və ya video donsa, səhifə bir neçə saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
+- 🎚️ **Axıcı görüntü**: kompüter və ya internet çatdırmayanda ölçü özü kiçilir, düzələndə geri qalxır.
 - 🔑 **Google girişi**: Kino brauzerində YouTube hesabına daxil olmaq olar (eksperimental).
 - 📹 **Kameralar** yuxarıda görünür. Kameraya klik etsən, film ilə yerini dəyişir.
 - 💬 **Çat**: mesajlar film üstündə görünür. Orada "yazır…", ✓✓, emoji, reaksiyalar, 🎉 konfeti, 💕 ürək yağışı var.
@@ -55,7 +56,8 @@
 - **Partnyor filmi bulanıq görür**: Kino brauzerindən istifadə et. Yuxarı sağdakı ping düyməsi səbəbi göstərir (prosessor və ya internet).
 - **Partnyor öz səsini əks-səda kimi eşidir**: paylaşan tərəf qulaqlıq taxsın.
 - **Netflix, Disney+ və ya Prime qara ekran göstərir**: bu, həmin xidmətlərin qorumasıdır (DRM), işləməyəcək.
-- **Başqa problem / aşağı FPS / donma**: ⚙️ → **Diaqnostika paneli** → problem baş verən zaman **Partnyordan da al**, sonra **TXT saxla** və faylı göndər. Hesabatda GPU, FPS (tutma → kodlama → şəbəkə → dekod → ekran), şəbəkə və YouTube pleyeri var; çat mesajları, otaq kodu, IP və sayt ünvanları olmur.
+- **Aşağı FPS**: ⚙️ → **Diaqnostika paneli** → **Nəticə** film oynayanda zəif yeri göstərir. **Sürət testi** kompüterin gücünü partnyorsuz ölçür.
+- **Başqa problem / donma**: ⚙️ → **Diaqnostika paneli** → problem baş verən zaman **Partnyordan da al**, sonra **TXT saxla** və faylı göndər. Hesabatda GPU, FPS (tutma → kodlama → şəbəkə → dekod → ekran), şəbəkə və YouTube pleyeri var; çat mesajları, otaq kodu, IP və sayt ünvanları olmur.
 
 ## 📄 Texniki məlumat
 

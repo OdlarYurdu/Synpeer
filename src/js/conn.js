@@ -148,6 +148,10 @@ function onData(d) {
       onPartnerJoined();
       send({ type: 'ready' });
       callCam();
+      // Qonaq paylaşırdısa, yenidən qoşulandan sonra davam etsin. Fasilə: qopma vaxtı hər ikisi paylaşmağa başlayıbsa,
+      // host-un 'screen-start'-ı bu müddətdə çatır və qonaq güzəştə gedir — eyni anda çağırsalar, ikisi də dayanardı
+      const link = S.conn;
+      setTimeout(() => { if (S.conn === link && S.screenStream && !S.screenOut && !S.screenIn) callScreen(); }, 1500);
       return;
 
     case 'av': // partnyor avatarını dəyişdi
@@ -231,6 +235,9 @@ function onData(d) {
     case 'fmc': // partnyor filmi idarə edir
       if (typeof d.a === 'string') onPeerMediaCmd(d);
       break;
+    case 'vq': // qəbul edən tərəf: alınan/açılan fps (paylaşan ölçünü buna görə seçir)
+      onPeerVq(d);
+      break;
     case 'cd':
       startCountdown();
       break;
@@ -240,7 +247,7 @@ function onData(d) {
       break;
     case 'screen-start':
       if (S.screenStream && yieldShareTo()) {
-        stopShare(false);
+        stopShare(); // 'screen-stop' getsin: yoxsa partnyorda mənim son kadrım onun öz paylaşımının üstündə donub qalır
         sys(`${S.peerName} paylaşımı öz üzərinə götürdü.`);
       }
       break;

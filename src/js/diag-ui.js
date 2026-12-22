@@ -5,7 +5,7 @@
 'use strict';
 
 const DG = {
-  open: false, timer: null, tab: 'hw',
+  open: false, timer: null, tab: 'sum',
   remote: null, remoteStatus: 'istənilməyib', // son alınmış partnyor hesabatı
   req: null, // { id, resolve, parts:[], n, timer }
   incoming: null, // partnyorun sorğusu (razılıq gözləyir)
@@ -48,6 +48,7 @@ async function localReport(maxSnapshots) {
     ...base,
     role: S.role || 'lobby',
     renderer: DG.info,
+    selfTest: T1.last, // sürət testi (istifadəçi işə salıbsa)
     roomState: roomInfo(), // 'room' açarı təmizləyicidə qadağandır (otaq kodu)
     log: base.log,
     camera: { device: labels.camera, settings: DM.last?.media?.camera, initMs: S.camInitMs ?? null },
@@ -193,6 +194,18 @@ function rows(list) {
   }
   return dl;
 }
+const VERDICT_ICON = { bad: '✖', warn: '⚠️', info: 'ℹ️', ok: '✅' };
+function sumRows(recent, live) {
+  const snaps = Array.isArray(recent) ? recent : [];
+  const list = DiagLib.verdict(snaps, { power: live?.system?.power?.source, gpuChoice: live?.gpuChoice })
+    .map((r) => [`${VERDICT_ICON[r.level]} ${r.stage}`, `${r.text} (${r.proof})`, '', r.level === 'bad' || r.level === 'warn']);
+  for (const [k, x] of Object.entries(DiagLib.fpsTable(snaps))) list.push([`FPS: ${k}`, `orta ${x.med} · ən az ${x.min} · ən çox ${x.max}`]);
+  for (const r of T1.last?.runs || []) list.push(['Sürət testi', DiagLib.testLine(r), '', !!r.error || r.fps < r.target * 0.9]);
+  if (!T1.last) list.push(['Sürət testi', 'edilməyib — aşağıdakı düymə ilə bu kompüterin video sürətini ölç (~20 san)']);
+  const g = live?.gpuChoice;
+  if (g && window.desktop?.platform === 'win32') list.push(['Videokart seçimi', `${g.active ? 'güclü videokart istənilib' : 'Windows-un seçimi'}${g.blocked ? ` (${g.blocked})` : ''}${g.restart ? ' — dəyişiklik Synpeer yenidən açılanda işləyəcək' : ''}`]);
+  return list;
+}
 async function renderDiag() {
   if (!DG.open) return;
   let live = null;
@@ -209,6 +222,7 @@ async function renderDiag() {
   const nv = L.gpu?.nv;
   // Yalnız açıq bölmə qurulur: bir bölmədəki xəta digərlərini dondurmasın
   const tabs = {
+    sum: () => sumRows(isDesktop ? live?.recent : DM.local.slice(-30), live),
     hw: () => [
       ['OS', sys.os], ['CPU', sys.cpu?.model], ['CPU yükü / tezlik', `${fmt(L.sys?.cpu)}% · ${fmt(L.win?.mhz)} MHz`], ['RAM', `${fmt(L.sys?.ramUsedPct)}% istifadə · ${fmt(L.sys?.ramFreeMB)} MB boş`],
       ['Qida / enerji', `${fmt(sys.power?.source)} · ${fmt(sys.power?.plan)} · ${fmt(sys.power?.mode)}`], ['ASUS rejimi', `${fmt(sys.asus?.perfMode)} · GPU: ${fmt(sys.asus?.gpuMode)}`],
@@ -222,6 +236,7 @@ async function renderDiag() {
       ...(m.error ? [['Ölçmə xətası', m.error, '', true]] : []), ...(m.screen?.na ? [['Paylaşım statistikası', m.screen, '', true]] : []),
       ['Paylaşım', cap || m.capture ? `${m.capture?.source || '?'} · ${fmt(m.capture?.settings)}` : 'yoxdur'],
       ['Tutma FPS (track) → kodlayıcıya gələn', m.capture ? `${fmt(m.capture.trackFps)} → ${fmt(cap?.capFps ?? cap?.fps)}` : undefined, '', m.capture && m.capture.trackFps < 24],
+      ['Seçilmiş ölçü', m.quality ? `${m.quality.h}p · ${m.quality.fps} fps · pillə ${m.quality.step} · dəyişmə ${m.quality.changes}${m.quality.why ? ` · ${m.quality.why}` : ''}` : undefined, '', m.quality?.step > 0],
       ['Kodlayıcı', so ? `${so.encoderImplementation ?? 'N/A'} · ${so.codec ?? '?'} · ${so.powerEfficientEncoder === true ? 'aparat' : so.powerEfficientEncoder === false ? 'proqram' : '?'}` : undefined, '', so?.powerEfficientEncoder === false],
       ['Kodlama / göndərilən FPS', so ? `${fmt(so.encFps)} / ${fmt(so.sentFps)}` : undefined, '', so && so.encFps < 24],
       ['Kodlanan ölçü · bitrate', so ? `${wh(so)} · ${fmt(so.kbps)} kbps (hədəf ${so.targetBitrate ? Math.round(so.targetBitrate / 1000) : '—'})` : undefined],
@@ -268,6 +283,8 @@ function openDiag() {
   el.diagSignIn.checked = DG.opts.signIn;
   el.diagDeep.disabled = el.diagSignIn.disabled = !isDesktop;
   el.diagPeer.disabled = !S.admitted;
+  el.gpuOpt.classList.toggle('hidden', window.desktop?.platform !== 'win32');
+  if (isDesktop) window.desktop.diag.live().then((l) => { el.gpuHigh.checked = l?.gpuChoice?.mode === 'auto' && !l.gpuChoice.blocked; }).catch(() => {});
   showModal(el.diagPanel);
   renderDiag();
   clearInterval(DG.timer);
@@ -328,6 +345,19 @@ const applyDiagOpts = () => {
   store.set('wp-diag-deep', DG.opts.deep ? '1' : '0');
   store.set('wp-diag-signin', DG.opts.signIn ? '1' : '0');
   sendDiagOpts();
+};
+el.gpuHigh.onchange = async () => {
+  try {
+    const g = await window.desktop.diag.gpuMode(el.gpuHigh.checked ? 'auto' : 'default');
+    setDiagStatus(g.restart ? 'Yadda saxlanıldı — Synpeer-i bağlayıb yenidən aç' : 'Yadda saxlanıldı');
+  } catch (e) { setDiagStatus(`Alınmadı: ${e.message}`); }
+};
+el.diagTest.onclick = async () => {
+  el.diagTest.disabled = true;
+  DG.tab = 'sum';
+  try { await selfTest(setDiagStatus); setDiagStatus('Sürət testi bitdi ✓'); } catch (e) { setDiagStatus(`Test alınmadı: ${e.message}`); }
+  el.diagTest.disabled = false;
+  renderDiag();
 };
 el.diagDeep.onchange = applyDiagOpts;
 el.diagSignIn.onchange = applyDiagOpts;

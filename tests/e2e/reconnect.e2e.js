@@ -121,7 +121,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const sdp = await B.evaluate(() => ({ l: S.screenIn.peerConnection.localDescription.sdp, r: S.screenIn.peerConnection.remoteDescription.sdp }));
     ok(/stereo=1/.test(sdp.l) && /stereo=1/.test(sdp.r) && /maxaveragebitrate=256000/.test(sdp.r), 'Opus stereo + 256 kbps hər iki SDP-də');
     const br = await A.evaluate(async () => { const pc = S.screenOut.peerConnection; await new Promise(r => setTimeout(r, 1500)); return pc.getSenders().filter(s => s.track && s.track.kind === 'video').map(s => s.getParameters().encodings[0].maxBitrate); });
-    ok(br[0] === 6000000, 'Ekran bitrate 6 Mbps: ' + br);
+    ok(br[0] === await A.evaluate(() => Q.ctl.rung.kbps * 1000) && br[0] >= 1e6, 'Ekran bitrate pilləyə uyğundur: ' + br);
     await B.mouse.move(600, 300); await B.waitForTimeout(3600);
     ok(await B.evaluate(() => document.body.classList.contains('idle')), 'Film zamanı idarəetmə 3 san sonra gizlənir');
     await B.mouse.move(640, 650);
@@ -132,6 +132,30 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     await B.click('#shareBtn');
     await A.waitForFunction(() => { const v = document.querySelector('#stageVideo'); return v.srcObject && v.srcObject === S.remoteScreen && v.videoWidth > 0; }, null, { timeout: 25000 });
     ok(await A.evaluate(() => !S.screenStream), 'B paylaşmağa başlayır → A-nınkı dayanır, A B-ni görür');
+    await B.waitForFunction(() => !S.screenIn && !S.remoteScreen && document.querySelector('#stageVideo').srcObject === S.screenStream, null, { timeout: 4000 });
+    ok(true, 'B-də A-nın son kadrı donub qalmır — öz paylaşımını görür');
+  });
+  await t('qonaq paylaşarkən qopma', async () => {
+    const who = await B.evaluate(() => S.role);
+    await B.evaluate(() => S.conn.close());
+    await A.waitForFunction(() => !S.remoteScreen, null, { timeout: 15000 });
+    await A.waitForFunction(() => S.admitted && S.remoteScreen && document.querySelector('#stageVideo').srcObject === S.remoteScreen && document.querySelector('#stageVideo').videoWidth > 0, null, { timeout: 40000 });
+    ok(who === 'guest', `Qonağın (${who}) paylaşımı yenidən qoşulandan sonra davam edir`);
+  });
+  await t('qopma vaxtı ikisi də paylaşır', async () => {
+    // Host (A) film paylaşırkən bağlantı kəsilir, qonaq da paylaşmağa başlayır: qayıdanda host-unku davam etməlidir
+    await B.click('#shareBtn'); await A.waitForFunction(() => !S.remoteScreen, null, { timeout: 15000 });
+    await A.click('#shareBtn'); await B.waitForFunction(() => S.remoteScreen, null, { timeout: 25000 });
+    await A.waitForTimeout(2200);
+    await B.evaluate(() => { S.conn.close(); });
+    await B.waitForFunction(() => !S.admitted, null, { timeout: 5000 });
+    await B.click('#shareBtn'); await B.waitForFunction(() => !!S.screenStream, null, { timeout: 5000 });
+    await B.evaluate(() => { S.shareStartedAt -= 5000; });
+    await B.waitForFunction(() => S.admitted && S.remoteScreen && !S.screenStream, null, { timeout: 40000 });
+    await B.waitForTimeout(2500);
+    ok(await A.evaluate(() => !!S.screenStream && !!S.screenOut) && await B.evaluate(() => !!S.remoteScreen && !S.screenStream), 'Yenidən qoşulanda host-un paylaşımı davam edir, ikisi birdən dayanmır');
+    await A.click('#shareBtn'); await B.waitForFunction(() => !S.remoteScreen, null, { timeout: 15000 });
+    await B.click('#shareBtn'); await A.waitForFunction(() => S.remoteScreen, null, { timeout: 25000 });
   });
   await t('stop', async () => {
     await B.click('#shareBtn'); await stageEmpty(A);

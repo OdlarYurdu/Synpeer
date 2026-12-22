@@ -298,6 +298,7 @@
   function sideLines(L, rep) {
     if (!rep || isNA(rep)) { L.push(`  ${val(rep)}`); return; }
     const s = rep.system || {};
+    try { verdictLines(L, rep); } catch (e) { L.push(`  N/A (failed: nəticə hesablanmadı: ${e.message})`); }
     if (rep.error) kv(L, 'HESABAT XƏTASI', rep.error);
     if (isNA(rep.system)) kv(L, 'Sistem məlumatı', rep.system);
     for (const [k, x] of [['Windows sorğusu', s.winError], ['Təzələmə (köhnə dəyərlər göstərilir)', s.refreshError], ['DXGI', s.dxgiError], ['Chromium GPU məlumatı', s.chromiumGpu?.error]]) if (x) kv(L, k, x);
@@ -442,6 +443,105 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // Nəticə: son ölçmələrdən zəncirin zəif halqası (tutma → kodlama → şəbəkə → dekod → ekran).
+  // Yalnız ölçülənə əsaslanır: hər nəticənin yanında dəlil var; ölçü çatmırsa bu da yazılır.
+  // ---------------------------------------------------------------------------
+  function dist(list) {
+    const v = list.filter((x) => num(x) !== null).sort((a, b) => a - b);
+    if (!v.length) return null;
+    const at = (p) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
+    return { n: v.length, min: v[0], p5: at(0.05), med: at(0.5), max: v.at(-1) };
+  }
+  // Paylaşım zəncirinin hər mərhələsi üçün FPS paylanması (dayanmış film saniyələri sayılmır)
+  const playing = (s) => s?.yt?.paused !== true;
+  function fpsTable(snaps) {
+    const xs = (Array.isArray(snaps) ? snaps : []).filter((s) => s?.media?.screen && !isNA(s.media.screen) && playing(s));
+    const col = (f) => dist(xs.map(f));
+    const out = {
+      film: col((s) => s.yt?.presentedFps), tutma: col((s) => s.media.screen.capture?.capFps), kodlama: col((s) => s.media.screen.out?.video?.encFps),
+      göndərilən: col((s) => s.media.screen.out?.video?.sentFps), alınan: col((s) => s.media.screen.in?.video?.recvFps),
+      dekod: col((s) => s.media.screen.in?.video?.decFps), ekran: col((s) => (s.media.screen.dir === 'in' ? s.media.render?.stage?.fps : undefined)),
+    };
+    for (const k of Object.keys(out)) if (!out[k]) delete out[k];
+    return out;
+  }
+  function verdict(snaps, info = {}) {
+    const all = (Array.isArray(snaps) ? snaps : []).filter(Boolean);
+    const res = [];
+    const add = (level, stage, text, proof) => res.push({ level, stage, text, proof });
+    const med = (list, f) => dist(list.map(f))?.med ?? null;
+    const sc = (s) => s.media?.screen;
+    const outs = all.filter((s) => sc(s)?.dir === 'out' && sc(s).out?.video && playing(s));
+    const ins = all.filter((s) => sc(s)?.dir === 'in' && sc(s).in?.video);
+    const low = (x, y, k) => x !== null && y !== null && x < y * k;
+    if (outs.length >= 5) {
+      const v = (f) => med(outs, (s) => f(sc(s), s));
+      const cap = v((m) => m.capture?.capFps), sent = v((m) => m.out.video.sentFps), encMs = v((m) => m.out.video.encMs);
+      const film = v((_m, s) => s.yt?.presentedFps), avail = v((m) => m.net?.availOutKbps), rtt = v((m) => m.net?.rttMs), loss = v((m) => m.remoteView?.lossPct);
+      const lastS = outs.at(-1), ov = sc(lastS).out.video, q = lastS.media.quality;
+      const wanted = lastS.media.capture?.targetFps || 30, target = Math.min(wanted, q?.fps || wanted); // tənzimləyici 60 → 30 edibsə, ölçü 30-dur
+      const bw = outs.filter((s) => sc(s).out.video.qualityLimitationReason === 'bandwidth').length / outs.length;
+      const rx = dist(outs.map((s) => s.media.quality?.rx && s.media.quality.rx.recv >= 10 ? s.media.quality.rx.dec / s.media.quality.rx.recv : undefined))?.med ?? null;
+      if (film !== null && film < 20) add('warn', 'film', 'Filmin özü saytda az kadrla oynayır — paylaşım bundan sürətli ola bilməz.', `filmdə ${film} fps`);
+      if (cap !== null && film !== null && film >= 20 && low(cap, Math.min(film, target), 0.75)) add('bad', 'tutma', 'Görüntü tutulanda kadrlar itir: videokart (GPU) çatdırmır.', `filmdə ${film} fps, tutulan ${cap} fps`);
+      else if (cap !== null && film === null && cap < 20) add('info', 'tutma', 'Tutulan görüntü az dəyişir (statik ekranda bu normaldır; film oynayırdısa, GPU çatdırmır).', `tutulan ${cap} fps`);
+      if (ov.powerEfficientEncoder === false) add('warn', 'kodlama', 'Video prosessorda (proqramla) kodlanır, videokartda yox — yük çoxdur.', `${ov.encoderImplementation || '?'} · ${ov.codec || '?'}`);
+      if (encMs !== null && encMs > 900 / target) add('bad', 'kodlama', 'Kodlayıcı bir kadra həddən çox vaxt sərf edir.', `${encMs} ms/kadr, ${target} fps üçün ən çox ${Math.round(1000 / target)} ms`);
+      else if (cap >= 10 && low(sent, Math.min(cap, target), 0.8)) add('bad', bw > 0.3 ? 'şəbəkə' : 'kodlama', bw > 0.3 ? 'Göndərmə sürəti çatmır, kadrlar atılır.' : 'Tutulan kadrların bir hissəsi kodlanmır.', `tutulan ${cap} → göndərilən ${sent} fps`);
+      if (bw > 0.3) add('bad', 'şəbəkə', 'Göndərməni internet məhdudlaşdırır.', `vaxtın ${Math.round(bw * 100)}%-i "bandwidth", mövcud çıxış ${avail ?? '?'} kbps`);
+      if (loss !== null && loss > 3) add('bad', 'şəbəkə', 'Paketlər itir.', `itki ${loss}%`);
+      if (rtt !== null && rtt > 250) add('warn', 'şəbəkə', 'Gecikmə böyükdür.', `RTT ${rtt} ms`);
+      if (rx !== null && rx < 0.85) add('bad', 'partnyor', 'Partnyorun kompüteri gələn görüntünü çatdırmır.', `aldığının ${Math.round(rx * 100)}%-ini açır`);
+      if (q?.step > 0) add('info', 'keyfiyyət', `Axıcılıq üçün paylaşım ${q.h}p / ${q.fps} fps-ə endirilib.`, `mənbə ${q.src}, səbəb: ${q.why || 'başlanğıc'}`);
+    }
+    if (ins.length >= 5) {
+      const v = (f) => med(ins, (s) => f(sc(s), s));
+      const recv = v((m) => m.in.video.recvFps), dec = v((m) => m.in.video.decFps), show = v((_m, s) => s.media.render?.stage?.fps), loss = v((m) => m.in.video.loss);
+      const iv = sc(ins.at(-1)).in.video;
+      const frz = ins.reduce((a, s) => a + (sc(s).in.video.freezes || 0), 0);
+      if (loss !== null && loss > 3) add('bad', 'şəbəkə', 'Gələn paketlər itir.', `itki ${loss}%`);
+      if (recv !== null && recv < 20) add('warn', 'göndərən', 'Partnyordan az kadr gəlir — səbəb onun tərəfində və ya şəbəkədədir (film dayanıbsa, normaldır).', `alınan ${recv} fps`);
+      if (recv >= 10 && low(dec, recv, 0.85)) add('bad', 'dekod', 'Bu kompüter gələn videonu açmağa çatmır.', `alınan ${recv} → açılan ${dec} fps · ${iv.decoderImplementation || '?'}`);
+      if (dec >= 10 && low(show, dec, 0.8)) add('bad', 'ekran', 'Video açılır, amma hamısı ekrana çıxmır: videokart və ya pəncərə yüklüdür.', `açılan ${dec} → ekranda ${show} fps`);
+      if (iv.powerEfficientDecoder === false) add('warn', 'dekod', 'Gələn video prosessorda açılır, videokartda yox.', iv.decoderImplementation || '?');
+      if (frz > 2) add('warn', 'şəbəkə', 'Görüntü donub.', `son ${ins.length} saniyədə ${frz} dəfə`);
+    }
+    const cam = med(all, (s) => (s.media?.camera?.state === 'live' ? s.media.camera.actualFps : undefined));
+    if (cam !== null && cam < 22) add('warn', 'kamera', 'Kameranın özü az kadr verir. Ən çox qaranlıqda olur: kamera işıq yığmaq üçün yavaşlayır — üzünə işıq sal.', `kamera ${cam} fps`);
+    const cpu = med(all, (s) => s.sys?.cpu);
+    if (cpu !== null && cpu > 85) add('bad', 'prosessor', 'Prosessor doludur — ağır proqramları bağla.', `CPU ${cpu}%`);
+    const ram = med(all, (s) => s.sys?.ramFreeMB);
+    if (ram !== null && ram < 700) add('warn', 'yaddaş', 'Boş yaddaş azdır.', `${ram} MB`);
+    const lag = med(all, (s) => s.rnd?.lagMs);
+    if (lag !== null && lag > 150) add('warn', 'pəncərə', 'Synpeer pəncərəsi gecikir.', `${lag} ms`);
+    if (typeof info.power === 'string' && /batareya/i.test(info.power)) add('warn', 'qida', 'Noutbuk batareyadadır — Windows sürəti azaldır, elektrikə qoş.', info.power);
+    if (info.gpuChoice?.blocked) add('info', 'videokart', 'Güclü videokart seçimi söndürülüb.', { 'no-encoder': 'onda aparat H.264 kodlayıcısı tapılmadı', 'no-decoder': 'onda aparat H.264 dekoderi tapılmadı', crash: 'GPU prosesi təkrar düşdü' }[info.gpuChoice.blocked] || info.gpuChoice.blocked);
+    const order = { bad: 0, warn: 1, info: 2, ok: 3 };
+    res.sort((a, b) => order[a.level] - order[b.level]);
+    if (outs.length < 5 && ins.length < 5) add('info', 'paylaşım', 'Paylaşım haqqında nəticə üçün ölçü azdır: film oynayanda 10 saniyə gözlə.', `${outs.length + ins.length} saniyə`);
+    else if (!res.some((r) => r.level === 'bad' || r.level === 'warn')) add('ok', 'ümumi', 'Paylaşımda problem görünmür.', `${outs.length + ins.length} saniyə ölçülüb`);
+    return res;
+  }
+  const LEVEL = { bad: '✖', warn: '!', info: 'i', ok: '✔' };
+  function verdictLines(L, rep) {
+    const snaps = Array.isArray(rep.snapshots) ? rep.snapshots : [];
+    // Hesabat çox vaxt problemdən sonra, paylaşım dayananda çıxarılır: son paylaşımın son 2 dəqiqəsi götürülür
+    const shared = snaps.filter((s) => s?.media?.screen && !isNA(s.media.screen));
+    const used = shared.length ? shared.slice(-120) : snaps.slice(-120);
+    L.push('', `[0] NƏTİCƏ (${used.length} saniyəlik ölçmə${shared.length ? ', son paylaşım' : ''})`);
+    for (const r of verdict(used, { power: rep.system?.power?.source, gpuChoice: rep.gpuChoice })) L.push(`  ${LEVEL[r.level]} [${r.stage}] ${r.text} — ${r.proof}`);
+    const t = Object.entries(fpsTable(shared.slice(-600)));
+    if (t.length) {
+      L.push(`  FPS (paylaşımın son ${Math.min(600, shared.length)} saniyəsi):  ən az /  5% /  orta / ən çox`);
+      for (const [k, x] of t) L.push(`    ${k.padEnd(12)} ${[x.min, x.p5, x.med, x.max].map((n) => String(n).padStart(6)).join(' ')}`);
+    }
+    if (rep.selfTest) for (const r of Array.isArray(rep.selfTest.runs) ? rep.selfTest.runs : []) L.push(`  Sürət testi ${testLine(r)}`);
+    if (rep.gpuSample) kv(L, 'GPU nümunəsi (paylaşım vaxtı)', rep.gpuSample);
+    if (rep.gpuChoice) kv(L, 'Videokart seçimi', rep.gpuChoice);
+  }
+  const testLine = (r) => (r.error ? `${r.name}: alınmadı (${r.error})` : `${r.name}: ${r.fps} fps · kodlama ${val(r.encMs)} ms · ${r.enc || '?'} (${hwSw(r.encHw)}) · dekod ${val(r.decMs)} ms · ${r.dec || '?'} (${hwSw(r.decHw)}) · mənbə ${r.srcFps} fps`);
+
   function toText(report) {
     const L = [];
     L.push(`Synpeer diaqnostika hesabatı — ${new Date(report.generatedAt || Date.now()).toISOString()}`);
@@ -503,5 +603,5 @@
   }
   const chunk = (s, size) => { const out = []; for (let i = 0; i < s.length; i += size) out.push(s.slice(i, i + size)); return out; };
 
-  return { NA, isNA, num, round, sanitize, scrubString, hideNames, extractStats, rates, summarize, clockOffset, mergeTimeline, toText, anomalies, gzipB64, gunzipB64, chunk, SCHEMA: 1 };
+  return { NA, isNA, num, round, sanitize, scrubString, hideNames, extractStats, rates, summarize, clockOffset, mergeTimeline, toText, verdict, fpsTable, testLine, dist, anomalies, gzipB64, gunzipB64, chunk, SCHEMA: 1 };
 });

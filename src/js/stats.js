@@ -50,7 +50,6 @@ function pollStats(reports = lastReports) { // arqumentsiz (popover açılanda):
 
   const codec = v?.codecId && report.get(v.codecId)?.mimeType?.split('/')[1];
   const hw = v?.powerEfficientEncoder ?? v?.powerEfficientDecoder;
-  if (v?.type === 'outbound-rtp' && call === S.screenOut) watchShareQuality(v);
   const rtt = pair?.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null;
   let level = 'none';
   if (rtt != null) {
@@ -62,23 +61,10 @@ function pollStats(reports = lastReports) { // arqumentsiz (popover açılanda):
     relay: [local, remote].some((c) => c?.candidateType === 'relay'),
     fps: v?.framesPerSecond, w: v?.frameWidth, h: v?.frameHeight,
     dir: v?.type === 'outbound-rtp' ? 'out' : 'in',
-    limit: v?.qualityLimitationReason && v.qualityLimitationReason !== 'none' ? v.qualityLimitationReason : null,
+    limit: v?.qualityLimitationReason && v.qualityLimitationReason !== 'none' ? v.qualityLimitationReason
+      : call === S.screenOut && Q.ctl?.index > 0 ? Q.why : null, // ölçünü indi quality.js endirir — səbəbi də o bilir
     codec: codec ? `${codec}${hw === true ? ' · aparat (GPU)' : hw === false ? ' · proqram' : ''}` : null,
   });
-}
-
-// Paylaşan tərəfə: keyfiyyət 10+ san aşağı qalırsa, səbəbi və nə etmək lazım olduğu bir dəfə yazılır
-function watchShareQuality(v) {
-  const src = S.screenStream?.getVideoTracks()[0]?.getSettings();
-  const reason = v.qualityLimitationReason;
-  const low = src?.height && v.frameHeight && v.frameHeight < src.height * 0.6 && (reason === 'cpu' || reason === 'bandwidth');
-  S.lowQ = low ? (S.lowQ || 0) + 1 : 0;
-  if (S.lowQ < 5 || S.lowQWarned) return;
-  S.lowQWarned = true;
-  const size = `${v.frameWidth}×${v.frameHeight}`;
-  sys(reason === 'cpu'
-    ? `⚠️ Film partnyora ${size} gedir: kompüter görüntünü kodlamağa çatdırmır. Ağır proqramları bağla, noutbuku elektrikə qoş.`
-    : `⚠️ Film partnyora ${size} gedir: internet sürəti çatmır. 5 GHz Wi-Fi və ya kabel daha yaxşıdır, başqa yükləmələri dayandır.`, 'warn');
 }
 
 let lastQualityLog = 'yoxdur'; // başlanğıcda "yoxdur" yazılmasın
@@ -103,7 +89,7 @@ function setQuality(q) {
   ] : [['Vəziyyət', 'Partner bağlı deyil']];
   if (q?.loss != null) rows.push(['Paket itkisi', `${q.loss.toFixed(1)}%`]);
   if (q?.codec) rows.push(['Kodek', q.codec]);
-  if (q?.limit) rows.push(['Məhdudiyyət', { bandwidth: 'İnternet sürəti', cpu: 'Prosessor', other: 'Digər' }[q.limit] || q.limit]);
+  if (q?.limit) rows.push(['Məhdudiyyət', { bandwidth: 'İnternet sürəti', cpu: 'Prosessor', network: 'İnternet sürəti', capture: 'Videokart', receiver: 'Partnyorun kompüteri', other: 'Digər' }[q.limit] || q.limit]);
   el.qualityList.replaceChildren(...rows.flatMap(([k, v]) => [
     Object.assign(document.createElement('dt'), { textContent: k }),
     Object.assign(document.createElement('dd'), { textContent: v }),

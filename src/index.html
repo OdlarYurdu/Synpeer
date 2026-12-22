@@ -397,6 +397,7 @@
       </div>
       <div id="sources" class="sources"></div>
       <div class="picker-foot">
+        <label class="switch" id="fpsOpt"><input id="fpsCheck" type="checkbox" /><i></i><span>60 FPS <small>oyun, idman və 60 FPS videolar üçün; adi filmə lazım deyil</small></span></label>
         <label class="switch" id="audioOpt"><input id="audioCheck" type="checkbox" checked /><i></i><span>Sistem səsini də paylaş (filmin səsi)</span></label>
         <p class="hint" id="pickerHint"></p>
       </div>
@@ -438,6 +439,7 @@
         <button id="diagClose" class="icon-btn ghost" type="button" aria-label="Bağla"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
       <div id="diagTabs" class="diag-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="sum">Nəticə</button>
         <button type="button" role="tab" data-tab="hw">Aparat</button>
         <button type="button" role="tab" data-tab="media">Media</button>
         <button type="button" role="tab" data-tab="net">Şəbəkə</button>
@@ -449,8 +451,10 @@
       <div class="diag-opts">
         <label class="switch"><input id="diagDeep" type="checkbox" checked /><i></i><span>Tam diaqnostika <small>Windows GPU sayğacları, nvidia-smi, Wi-Fi</small></span></label>
         <label class="switch"><input id="diagSignIn" type="checkbox" /><i></i><span>Google girişini yoxla <small>yalnız "girilib/girilməyib", e-poçt yox</small></span></label>
+        <label class="switch" id="gpuOpt"><input id="gpuHigh" type="checkbox" /><i></i><span>Güclü videokart <small>iki videokartlı noutbukda; yenidən açanda işləyir</small></span></label>
       </div>
       <div class="modal-actions diag-actions">
+        <button id="diagTest" class="btn ghost sm" type="button">Sürət testi</button>
         <button id="diagPeer" class="btn ghost sm" type="button">Partnyordan da al</button>
         <button id="diagJson" class="btn ghost sm" type="button">JSON saxla</button>
         <button id="diagTxt" class="btn ghost sm" type="button">TXT saxla</button>
@@ -477,6 +481,7 @@
   <script src="signal.js"></script>
   <!-- Renderer: ardıcıllıq vacibdir (bax src/js/core.js) -->
   <script src="lib/diag-lib.js"></script>
+  <script src="lib/quality-lib.js"></script>
   <script src="js/core.js"></script>
   <script src="js/look.js"></script>
   <script src="js/local-media.js"></script>
@@ -484,6 +489,7 @@
   <script src="js/peer.js"></script>
   <script src="js/conn.js"></script>
   <script src="js/calls.js"></script>
+  <script src="js/quality.js"></script>
   <script src="js/share.js"></script>
   <script src="js/kino.js"></script>
   <script src="js/player.js"></script>
@@ -495,6 +501,7 @@
   <script src="js/ui.js"></script>
   <script src="js/controls.js"></script>
   <script src="js/system.js"></script>
+  <script src="js/diag-test.js"></script>
   <script src="js/diag-ui.js"></script>
   <script src="js/boot.js"></script>
 </body>

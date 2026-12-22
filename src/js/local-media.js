@@ -51,6 +51,36 @@ function blackVideoTrack() {
 }
 const realTrack = (kind) => S.localStream.getTracks().find((t) => t.kind === kind && !SYNTH.has(t)) || null;
 
+// Cihaz zəng ortasında çıxarıldı (USB qulaqlıq, Bluetooth, kamera): partnyor səssizlik/donmuş kadr almasın
+const deviceLost = []; // ardıcıl itirmələr: dərhal bağlanan cihaz sonsuz dövrə salmasın
+function watchDevice(track) {
+  track.addEventListener('ended', async () => {
+    if (!S.localStream.getTracks().includes(track)) return;
+    const audio = track.kind === 'audio';
+    dEvent('device-lost', { kind: track.kind });
+    if (audio) S.hasMicDevice = false; else S.camOn = false;
+    if (S.inRoom) swapLocalTrack(track.kind, audio ? silentAudioTrack() : blackVideoTrack());
+    else { S.localStream.removeTrack(track); if (audio) Meters.setLocal(null); }
+    mediaChanged();
+    if (!audio) { if (S.inRoom) sys('📷 Kamera ayrıldı.', 'warn'); return; }
+    // Sistem başqa mikrofona keçirsə (noutbukun öz mikrofonu), söhbət onunla davam etsin; söndürülmüş mikrofon sönülü qalır
+    await new Promise((r) => setTimeout(r, 1000));
+    if (S.hasMicDevice || S.leaving) return;
+    const now = Date.now();
+    while (deviceLost.length && now - deviceLost[0] > 60000) deviceLost.shift();
+    deviceLost.push(now);
+    const t = deviceLost.length <= 3 ? (await acquire(true, false))?.getAudioTracks()[0] : null;
+    if (t && (S.hasMicDevice || S.leaving)) { t.stop(); return; }
+    if (t) { S.hasMicDevice = true; swapLocalTrack('audio', t); applyMicEnabled(); mediaChanged(); }
+    if (S.inRoom) sys(t ? '🎙️ Mikrofon ayrıldı — indi kompüterin digər mikrofonu işləyir.' : '🎙️ Mikrofon ayrıldı — partnyor səni eşitmir. Yenisini qoşub mikrofon düyməsini bas.', t ? '' : 'warn');
+  });
+}
+function mediaChanged() {
+  send({ type: 'media', video: S.camOn, mic: micLive() });
+  renderPreview();
+  render();
+}
+
 // Lokal stream-də track-i dəyiş və artıq gedən zəngdə də yerinə qoy (replaceTrack — yenidən danışıq yoxdur)
 function swapLocalTrack(kind, track) {
   const old = S.localStream.getTracks().find((t) => t.kind === kind);
@@ -60,6 +90,7 @@ function swapLocalTrack(kind, track) {
     if (!SYNTH.has(old)) old.stop();
   }
   S.localStream.addTrack(track);
+  if (!SYNTH.has(track)) watchDevice(track);
   const pc = S.camCall?.peerConnection;
   const sender = pc?.getSenders().find((s) => s.track?.kind === kind);
   if (sender) sender.replaceTrack(track).catch((e) => console.warn('replaceTrack', e));

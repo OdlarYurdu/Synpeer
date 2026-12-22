@@ -38,10 +38,27 @@ async function run(dsf) {
     ok(hit > 0, `${label} siçan hədəfə düşür ` + JSON.stringify({ content: m.content, fs: m.fs, page: { iw: m.page.iw, ih: m.page.ih, dpr: m.page.dpr, fsEl: m.page.fsEl }, frame: [f.vw, f.vh], realTarget: [m.page.r.left, m.page.r.top, m.page.r.right, m.page.r.bottom].map(Math.round), mappedTarget: mapped }));
   };
   await measure(`dsf=${dsf} normal:`);
+  const px = await fw(async (w) => { const p = await w.webContents.executeJavaScript('[innerWidth, innerHeight, devicePixelRatio]'); return { css: p.slice(0, 2), dpr: p[2], content: w.getContentSize() }; });
+  const real = Math.round(px.content[0] * Number(dsf));
+  ok(px.css[0] >= 1200 && real <= 1620, `dsf=${dsf}: sayt ${px.css.join('x')}, real çəkilən en ${real} px (≤1600, artıq piksel yoxdur) ` + JSON.stringify(px));
   await fw((w) => w.webContents.executeJavaScript('document.getElementById("p").requestFullscreen().then(()=>1)', true));
   await measure(`dsf=${dsf} fullscreen:`);
+  const fsw = await fw((w) => w.webContents.executeJavaScript('innerWidth'));
+  ok(fsw >= 1400 && fsw <= 1700, `dsf=${dsf}: saytın tam ekranında səhifə eni ${fsw} (düymələr kiçilmir)`);
   await fw((w) => w.webContents.executeJavaScript('document.exitFullscreen().then(()=>1)', true));
   await measure(`dsf=${dsf} exit:`);
+  // Ayrıca pəncərə: istifadəçinin verdiyi ölçü gizlədib-göstərəndən sonra qalır, gizlidə isə sayt yenə öz enindədir
+  const nav = (a) => win.evaluate((a) => window.desktop.film.nav(a), a);
+  await nav('show'); await win.waitForTimeout(700);
+  const z1 = await fw((w) => w.webContents.getZoomFactor());
+  await fw((w) => w.setBounds({ x: 200, y: 150, width: 720, height: 460 })); await win.waitForTimeout(500);
+  const a = await fw((w) => w.getBounds());
+  await nav('hide'); await win.waitForTimeout(700);
+  const hid = await fw((w) => w.webContents.executeJavaScript('innerWidth'));
+  await nav('show'); await win.waitForTimeout(700);
+  const b = await fw((w) => w.getBounds());
+  ok(Math.abs(z1 - 1) < 0.01 && Math.abs(a.width - b.width) <= 4 && Math.abs(a.height - b.height) <= 4 && Math.abs(a.x - b.x) <= 4, `dsf=${dsf}: ayrıca pəncərənin ölçüsü və yeri qalır ` + JSON.stringify([a, b]));
+  ok(hid >= 1200 && hid <= 1620, `dsf=${dsf}: gizlədiləndə sayt eni ${hid}`);
   await app.close();
 }
 (async () => {

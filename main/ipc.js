@@ -8,6 +8,7 @@ const adblock = require('./adblock');
 const capture = require('./capture');
 const diag = require('./diag');
 const film = require('./film');
+const gpu = require('./gpu');
 const media = require('./media');
 const perfmon = require('./perfmon');
 const { sanitize } = require('../src/lib/diag-lib');
@@ -86,7 +87,9 @@ function registerIpc() {
     if (!fromApp(e) || !evBudget() || typeof type !== 'string' || !/^[\w:.-]{1,60}$/.test(type)) return;
     let ok = data === undefined;
     try { ok = ok || JSON.stringify(data).length <= DIAG_EVENT_MAX; } catch {}
-    if (ok) diag.event('R', type, data);
+    if (!ok) return;
+    diag.event('R', type, data);
+    if (type === 'quality-step' || type === 'share-start' || type === 'screen-in-start') perfmon.probe(type);
   });
   // Tam yerli hesabat (main-də də təmizlənir; pəncərə otaq kodunu da çıxarır və partnyorunkunu birləşdirir)
   ipcMain.handle('diag-report', async (e, maxSnapshots) => {
@@ -94,13 +97,20 @@ function registerIpc() {
     const n = Number.isInteger(maxSnapshots) && maxSnapshots >= 0 && maxSnapshots <= 1800 ? maxSnapshots : 1800;
     const ab = adblock.state();
     const kino = film.diagInfo();
-    const rep = await perfmon.report({ maxSnapshots: n, extra: { kino: { ...(kino || { open: false }), adblock: `${ab.enabled ? 'açıq' : 'bağlı'}${ab.ready ? '' : ' (filtrlər yüklənməyib)'}` }, lines: diag.lines() } });
+    const rep = await perfmon.report({ maxSnapshots: n, extra: { gpuChoice: gpu.state(), kino: { ...(kino || { open: false }), adblock: `${ab.enabled ? 'açıq' : 'bağlı'}${ab.ready ? '' : ' (filtrlər yüklənməyib)'}` }, lines: diag.lines() } });
     return sanitize(rep);
   });
   ipcMain.handle('diag-live', async (e) => {
     assertApp(e);
-    return sanitize(perfmon.live());
+    return sanitize({ ...perfmon.live(), gpuChoice: gpu.state() });
   });
+  // Videokart seçimi: pəncərə aparat H.264-ü yoxlayıb bildirir; istifadəçi seçimi dəyişə bilər
+  ipcMain.handle('gpu-report', (e, enc, dec) => {
+    assertApp(e);
+    if (typeof enc !== 'boolean' || typeof dec !== 'boolean') throw new Error('bad value');
+    return gpu.report({ enc, dec });
+  });
+  ipcMain.handle('gpu-mode', (e, mode) => { assertApp(e); return gpu.setMode(mode); });
   ipcMain.handle('diag-opts', (e, o) => {
     assertApp(e);
     if (!o || typeof o !== 'object' || typeof o.deep !== 'boolean' || typeof o.signIn !== 'boolean') throw new Error('bad opts');

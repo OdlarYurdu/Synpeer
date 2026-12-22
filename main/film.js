@@ -14,12 +14,24 @@ const FILM_PARTITION = 'persist:film'; // ayrıca sessiya (cookie-lər tətbiqd�
 // saytın "tam ekran"ında kliklər sürüşürdü.
 const FILM_TARGET = { 900: { width: 1600, height: 900 }, 1080: { width: 1920, height: 1080 } };
 let filmQ = 900;
+function filmDisplay() {
+  // Kənarda (−32000) duran pəncərənin miqyasını Windows ən yaxın monitordan götürür — ona görə film pəncərəsinin öz yeri
+  // soruşulur, tətbiq pəncərəsininki yox (iki monitorda miqyas fərqli ola bilər)
+  const w = filmAlive() ? S.film : winAlive() ? S.win : null;
+  try { return w ? screen.getDisplayMatching(w.getBounds()) : screen.getPrimaryDisplay(); } catch { return null; }
+}
+// Gizli (kənardakı) Kino hədəf ölçüdə REAL pikselə çəkilir: Windows miqyası 150% olanda 1600 DIP = 2400 piksel idi —
+// GPU hər kadrı artıq böyük çəkib sonra kiçildirdi. İndi pəncərə miqyas qədər kiçik, səhifə zoom-u da o qədər azdır:
+// sayt yenə 1920 (1600) enində düzülür. Pəncərə ayrıca göstəriləndə isə adi ölçü və adi zoom qayıdır.
+function filmZoom() {
+  const f = filmDisplay()?.scaleFactor;
+  return (filmParked || !filmAlive()) && f > 1 ? 1 / Math.min(4, f) : 1;
+}
 function filmFitSize() {
-  const t = FILM_TARGET[filmQ];
-  let wa = { width: t.width, height: t.height + 80 };
-  try { wa = (winAlive() ? screen.getDisplayMatching(S.win.getBounds()) : screen.getPrimaryDisplay()).workArea; } catch {}
-  const maxW = Math.min(t.width, wa.width - 16, Math.floor(((wa.height - 48) * 16) / 9));
-  const width = Math.max(640, Math.floor(maxW / 16) * 16);
+  const t = FILM_TARGET[filmQ], z = filmZoom();
+  const wa = filmDisplay()?.workArea || { width: t.width, height: t.height + 80 };
+  const maxW = Math.min(t.width * z, wa.width - 16, Math.floor(((wa.height - 48) * 16) / 9));
+  const width = Math.max(z < 1 ? 480 : 640, Math.floor(maxW / 16) * 16);
   return { width, height: (width / 16) * 9 };
 }
 function fitFilm() {
@@ -27,6 +39,17 @@ function fitFilm() {
   const { width, height } = filmFitSize();
   const [cw, ch] = S.film.getContentSize();
   if (cw !== width || ch !== height) S.film.setContentSize(width, height);
+  applyZoom();
+}
+// Zoom Chromium-da sayta (origin) bağlıdır — hər yeni səhifədə yenidən qoyulur
+function applyZoom() {
+  if (!filmAlive()) return;
+  const wc = S.film.webContents;
+  let z = filmZoom();
+  // Sayt öz "tam ekran"ındadırsa Chromium səhifəni ekran ölçüsünə açır (pəncərədən böyük): zoom faktiki enə görə
+  // seçilir ki, sayt yenə 1600/1920 enində düzülsün, düymələri kiçilməsin. (Bu halda real piksel sayı azalmır.)
+  if (z < 1 && filmVP) z = Math.min(1, Math.max(z, filmVP.w / FILM_TARGET[filmQ].width));
+  if (Math.abs((wc.getZoomFactor() || 1) - z) > 0.005) wc.setZoomFactor(z);
 }
 
 function setupFilmSession() {
@@ -92,9 +115,10 @@ function showFilm() {
   if (filmParked) {
     film.setFocusable(true);
     film.setSkipTaskbar(false);
-    if (filmBounds) film.setBounds(filmBounds);
-    else centerOnWin(film); // ilk dəfə göstərilir
     filmParked = false;
+    if (filmBounds) { film.setBounds(filmBounds); applyZoom(); } // istifadəçinin seçdiyi ölçü və yer
+    else { film.setPosition(...winCenter()); fitFilm(); centerOnWin(film); } // ilk dəfə: əvvəl düz monitora, sonra ölçü, sonra ortaya
+    refreshViewport();
   } else if (!film.isVisible() && winAlive()) {
     // ilk dəfə: əsas pəncərənin ortasında
     const b = S.win.getBounds(), f = film.getBounds();
@@ -105,6 +129,11 @@ function showFilm() {
   sendFilmState();
 }
 
+function winCenter() {
+  if (!winAlive()) return [0, 0];
+  const b = S.win.getBounds();
+  return [Math.round(b.x + b.width / 4), Math.round(b.y + b.height / 4)];
+}
 function centerOnWin(film) {
   if (!winAlive()) { film.center(); return; }
   const b = S.win.getBounds(), f = film.getBounds();
@@ -154,6 +183,7 @@ function ensureFilm() {
       disableHtmlFullscreenWindowResize: true, // pleyerin "tam ekran"ı pəncərəni böyütmür, videonu çərçivəyə doldurur
       paintWhenInitiallyHidden: true,
       spellcheck: false,
+      zoomFactor: filmZoom(),
       devTools: !app.isPackaged,
     },
   });
@@ -185,6 +215,7 @@ function ensureFilm() {
     sendFilmState();
   });
   wc.on('did-navigate', media.onNavigated);
+  for (const ev of ['did-navigate', 'dom-ready']) wc.on(ev, applyZoom);
   // Saytın "tam ekran"ı səhifənin ölçüsünü dəyişə bilər — kliklər üçün real ölçünü yenilə
   for (const ev of ['did-finish-load', 'enter-html-full-screen', 'leave-html-full-screen']) {
     wc.on(ev, () => { refreshViewport(); setTimeout(refreshViewport, 300); setTimeout(refreshViewport, 1000); });
@@ -208,6 +239,7 @@ function ensureFilm() {
   film.showInactive();
   filmParked = true;
   filmVP = null;
+  fitFilm(); // miqyas indi dəqiq məlumdur
   vpTimer = setInterval(refreshViewport, 5000);
   media.startMediaPoll();
   return film;
@@ -224,6 +256,7 @@ async function refreshViewport() {
     const z = wc.getZoomFactor() || 1;
     const w = Number(r?.[0]) * z, h = Number(r?.[1]) * z;
     filmVP = w >= 100 && h >= 100 && w <= 10000 && h <= 10000 ? { w, h } : null;
+    applyZoom();
   } catch { filmVP = null; }
 }
 
@@ -293,7 +326,7 @@ function setAdblock(on) {
 }
 function diagInfo() {
   if (!filmAlive()) return null;
-  return { size: S.film.getContentSize(), viewport: filmVP, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
+  return { size: S.film.getContentSize(), viewport: filmVP, zoom: S.film.webContents.getZoomFactor(), scale: filmDisplay()?.scaleFactor, q: filmQ, host: diag.hostOf(S.film.webContents.getURL()), parked: filmParked };
 }
 
 module.exports = { firefoxUA, isLoginUrl, setupFilmSession, filmState, open, nav, setAdblock, forwardInput, toInputEvent, diagInfo };

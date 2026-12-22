@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('desktop', {
     live: () => ipcRenderer.invoke('diag-live'),
     opts: (o) => ipcRenderer.invoke('diag-opts', { deep: o?.deep === true, signIn: o?.signIn === true }),
     ping: () => ipcRenderer.invoke('diag-ping'),
+    gpuReport: (enc, dec) => ipcRenderer.invoke('gpu-report', enc === true, dec === true),
+    gpuMode: (mode) => ipcRenderer.invoke('gpu-mode', String(mode)),
     save: (kind, content) => ipcRenderer.invoke('diag-save', String(kind), String(content)),
   },
   update: {

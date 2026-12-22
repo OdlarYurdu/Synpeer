@@ -230,7 +230,9 @@ el.leaveBtn.onclick = leave;
 
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else el.room.requestFullscreen().catch(() => {}); // bütün otaq: dock və çat da görünsün
+  // Bütün səhifə: ekran seçicisi, təsdiq, kömək və diaqnostika pəncərələri #room-dan kənardadır — yalnız otaq
+  // tam ekran olsa, onlar açılır, amma görünmür ("Ekranı paylaş" basılmır kimi görünürdü)
+  else document.documentElement.requestFullscreen().catch((e) => console.warn('fullscreen', e));
 }
 document.addEventListener('fullscreenchange', () => {
   const fs = !!document.fullscreenElement;

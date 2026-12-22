@@ -109,6 +109,14 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok(L.v.width >= L.th.width - 2 && L.v.bottom <= L.dock.top + 4, `Film tam enlidir (${Math.round(L.v.width)}/${Math.round(L.th.width)}) və düymələrin üstündə bitir`);
     await B.screenshot({ path: `${SP}/v15-strip-viewer.png` });
   });
+  await t('mikrofon ayrılır', async () => {
+    const old = await A.evaluate(() => { const x = realTrack('audio'); x.stop(); x.dispatchEvent(new Event('ended')); return x.id; });
+    await B.waitForFunction(() => !S.remoteMicOn, null, { timeout: 5000 });
+    ok(await A.evaluate(() => !S.hasMicDevice), 'Mikrofon çıxarıldı → düymə və partnyor bunu görür');
+    await A.waitForFunction((id) => S.hasMicDevice && realTrack('audio') && realTrack('audio').id !== id && realTrack('audio').readyState === 'live', old, { timeout: 8000 });
+    await B.waitForFunction(() => S.remoteMicOn, null, { timeout: 5000 });
+    ok(await A.evaluate(() => S.camCall.peerConnection.getSenders().find((s) => s.track?.kind === 'audio').track === realTrack('audio')), 'Başqa mikrofona özü keçir, zəngdə yeni track gedir');
+  });
   await t('dayandır', async () => {
     await A.click('#shareBtn');
     await B.waitForFunction(() => document.querySelector('#stageVideo').srcObject === S.remoteCam, null, { timeout: 15000 });
@@ -129,6 +137,17 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok(true, 'A geri qayıdır (token), səs/kamera bərpa olunur');
   });
   // 9. PeerJS serveri asılı qalır → ehtiyat kanal (Nostr) ilə yenə də qoşulur
+  await t('kamera açılmamış giriş', async () => {
+    const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    await p.addInitScript(() => { const o = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => { await new Promise((r) => setTimeout(r, 2500)); return o(c); }; });
+    await p.goto(`${APP_URL}/index.html?room=${ROOM}-gec`);
+    await p.fill('#nameInput', 'Gec'); await p.click('#joinBtn');
+    await p.waitForFunction(() => S.inRoom);
+    ok(await p.evaluate(() => !S.hasMicDevice && !document.querySelector('#messages').textContent.includes('Mikrofon tapılmadı')), 'Kamera açılmamış otağa girir, yalançı "mikrofon tapılmadı" yoxdur');
+    await p.waitForFunction(() => S.hasMicDevice && realTrack('audio')?.enabled && realTrack('video')?.readyState === 'live', null, { timeout: 8000 });
+    ok(await p.evaluate(() => S.localStream.getTracks().length === 2), 'Kamera və mikrofon sonradan yerinə qoyulur');
+    await p.context().close();
+  });
   await t('server asılı → ehtiyat', async () => {
     const E = await mk('Eldar', { before: (p) => p.routeWebSocket(/peerjs/, () => {}) });
     const t0 = Date.now();

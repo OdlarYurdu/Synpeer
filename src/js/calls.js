@@ -49,12 +49,29 @@ let filmHD = false;
     video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width, height, bitrate, framerate: 30 },
   }).then((i) => !!(i.supported && i.powerEfficient)).catch(() => false);
   const hw1080 = navigator.mediaCapabilities ? await h264(1920, 1080, 8_000_000) : false;
+  if (window.desktop?.diag.gpuReport && navigator.mediaCapabilities) reportGpu(h264).catch((e) => console.warn('gpu', e));
   const q = localStorage.getItem('wp-film-q');
   filmHD = q === '1080' || (q !== '900' && hw1080);
   const force = localStorage.getItem('wp-codec');
   if (force === 'h264' || force === 'vp8') { preferH264 = force === 'h264'; return; }
   preferH264 = hw1080 || (navigator.mediaCapabilities ? await h264(1600, 900, 5_000_000) : false);
 })();
+// Seçilmiş videokartda aparat kodlayıcı/dekoder yoxdursa, main növbəti açılışda adi karta qayıdır (main/gpu.js).
+// GPU prosesi hələ hazırlaşırsa cavab müvəqqəti "yox" ola bilər — ona görə mənfi nəticə bir dəfə təkrar yoxlanılır
+async function reportGpu(h264) {
+  const decode = () => navigator.mediaCapabilities.decodingInfo({
+    type: 'webrtc',
+    video: { contentType: 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f', width: 1920, height: 1080, bitrate: 8_000_000, framerate: 30 },
+  }).then((i) => !!(i.supported && i.powerEfficient)).catch(() => false);
+  let enc = false, dec = false;
+  for (const wait of [0, 10000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    enc = await h264(1920, 1080, 8_000_000);
+    dec = await decode();
+    if (enc && dec) break;
+  }
+  await window.desktop.diag.gpuReport(enc, dec);
+}
 // m=video sətrində H.264 (packetization-mode=1 əvvəl) birinci yerə keçir; cavab verən tərəf bu sıranı saxlayır
 function preferH264Sdp(sdp) {
   if (!preferH264) return sdp;
@@ -62,7 +79,10 @@ function preferH264Sdp(sdp) {
     const pts = list.trim().split(' ');
     const isH264 = (pt) => new RegExp(`^a=rtpmap:${pt} H264/90000`, 'mi').test(sdp);
     const pm1 = (pt) => new RegExp(`^a=fmtp:${pt} .*packetization-mode=1`, 'mi').test(sdp);
-    const h = pts.filter(isH264).sort((a, b) => pm1(b) - pm1(a));
+    // Aparat dəstəyi 42e0 (Constrained Baseline) profili ilə yoxlanılıb — birinci o olmalıdır. Chromium-un siyahısında
+    // əvvəl 4200 gəlir; onu aparat kodlayıcısı tanımasa, kodlama səssizcə prosessora düşərdi
+    const cbp = (pt) => new RegExp(`^a=fmtp:${pt} .*profile-level-id=42e0`, 'mi').test(sdp);
+    const h = pts.filter(isH264).sort((a, b) => pm1(b) - pm1(a) || cbp(b) - cbp(a));
     return h.length ? head + [...h, ...pts.filter((pt) => !h.includes(pt))].join(' ') : all;
   });
 }
@@ -75,7 +95,7 @@ function onIncomingCall(call) {
   if (kind === 'screen') {
     if (S.screenStream) {
       if (!yieldShareTo()) return call.close(); // eyni anda paylaşma — host qalib
-      stopShare(false);
+      stopShare();
     }
     if (S.screenIn) { const old = S.screenIn; S.screenIn = null; old.close(); }
     S.screenIn = call;
@@ -103,9 +123,17 @@ function onIncomingCall(call) {
   }
 }
 
+// Siqnal serveri ilə əlaqə kəsikdirsə PeerJS zəng əvəzinə undefined qaytarır (P2P çat isə hələ işləyir) — bir az sonra yenidən
+function signalDown(again) {
+  if (!S.peer.disconnected) return false;
+  setTimeout(again, 2000);
+  return true;
+}
 function callCam() {
-  if (!S.peer || !S.conn?.open || !S.admitted) return;
-  const call = S.peer.call(S.conn.peer, S.localStream, { metadata: { kind: 'cam' } });
+  if (!S.peer || !S.conn?.open || !S.admitted || S.leaving) return;
+  if (signalDown(() => { if (!S.camCall) callCam(); })) return;
+  // Kamera da aparat kodlayıcısı ilə (varsa): zəif kompüter filmi açarkən öz kamerasını prosessorda kodlamasın
+  const call = S.peer.call(S.conn.peer, S.localStream, { metadata: { kind: 'cam' }, sdpTransform: preferH264Sdp });
   S.camCall = call;
   wireCam(call);
   hookCamPc(call);
@@ -135,6 +163,7 @@ async function tuneCamSender() {
     Object.assign(p.encodings[0], hq
       ? { maxBitrate: 2_000_000, maxFramerate: 30, scaleResolutionDownBy: 1 }
       : { maxBitrate: 350_000, maxFramerate: 20, scaleResolutionDownBy: 2 });
+    p.degradationPreference = 'maintain-framerate'; // üz: kəskinlikdən çox axıcılıq
     await sender.setParameters(p);
   } catch (e) {
     camTuneKey = '';
@@ -164,7 +193,8 @@ function wireCam(call) {
 }
 
 function callScreen() {
-  if (!S.peer || !S.conn?.open || !S.admitted || !S.screenStream) return;
+  if (!S.peer || !S.conn?.open || !S.admitted || !S.screenStream || S.leaving) return;
+  if (signalDown(() => { if (!S.screenOut) callScreen(); })) return;
   if (S.screenOut) { const o = S.screenOut; S.screenOut = null; o.close(); }
   send({ type: 'screen-start' });
   const call = S.peer.call(S.conn.peer, S.screenStream, { metadata: { kind: 'screen' }, sdpTransform: screenSdpOut });
@@ -180,24 +210,6 @@ function callScreen() {
   call.on('error', (e) => console.warn('screen out:', e));
   const pc = call.peerConnection;
   pc?.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'connected') tuneSenders(pc);
+    if (pc.connectionState === 'connected') qualityStart(pc);
   });
-}
-
-async function tuneSenders(pc) {
-  for (const sender of pc.getSenders()) {
-    if (sender.track?.kind !== 'video') continue;
-    try {
-      const p = sender.getParameters();
-      if (!p.encodings?.length) continue;
-      p.encodings[0].maxBitrate = S.filmShare && filmHD ? 8_000_000 : 6_000_000; // Kino 1080p: 8 Mbps, qalanı ~6 Mbps
-      p.encodings[0].maxFramerate = 30;
-      // "motion" işarəsi standartda kadr sürətini qoruyub ölçünü kəskin salır (144p-yə qədər).
-      // Film üçün balans: əvvəl fps bir az düşür, ölçü daha gec və az kiçilir.
-      p.degradationPreference = 'balanced';
-      await sender.setParameters(p);
-    } catch (e) {
-      console.warn('bitrate:', e);
-    }
-  }
 }

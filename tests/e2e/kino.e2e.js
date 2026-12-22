@@ -44,6 +44,36 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     ok(true, 'Electron ↔ brauzer qoşuldu');
   });
 
+  // Tam ekranda "Ekranı paylaş": seçici həqiqətən görünməlidir (siçan ona çatır), təsdiq/kömək/diaqnostika da
+  await t('tam ekran', async () => {
+    await win.click('#fsBtn');
+    await win.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 10000 });
+    await win.waitForTimeout(500);
+    const onTop = (id) => win.evaluate((id) => { const r = document.querySelector(`#${id} .modal-card`).getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return !!e && !!e.closest('#' + id); }, id);
+    await win.click('#shareBtn');
+    await win.waitForSelector('#picker:not(.hidden)');
+    ok(await onTop('picker'), 'Tam ekranda "Ekranı paylaş" → seçici görünür və kliklənir');
+    await win.click('#pickerClose');
+    for (const id of ['admit', 'help', 'diagPanel', 'diagConsent']) {
+      await win.evaluate((id) => document.getElementById(id).classList.remove('hidden'), id);
+      ok(await onTop(id), `Tam ekranda #${id} görünür`);
+      await win.evaluate((id) => document.getElementById(id).classList.add('hidden'), id);
+    }
+    await win.click('#fsBtn');
+    await win.waitForFunction(() => !document.fullscreenElement, null, { timeout: 10000 });
+    ok(true, 'Tam ekrandan çıxır');
+  });
+  await t('sürət testi', async () => {
+    await win.evaluate(() => openDiag());
+    await win.click('#diagTest');
+    await win.waitForFunction(() => T1.last && !document.querySelector('#diagTest').disabled, null, { timeout: 60000 });
+    const r = await win.evaluate(() => T1.last.runs);
+    for (const x of r) console.log('INFO sürət testi', JSON.stringify(x));
+    ok(r.length === 3 && r.every((x) => !x.error && x.fps > 0 && x.encMs > 0 && x.enc), 'Sürət testi: 3 ölçmə, kodlayıcı və vaxtı ilə');
+    ok((await win.textContent('#diagBody')).includes('1080p 30 fps'), 'Nəticə paneldə görünür');
+    await win.click('#diagClose');
+  });
+
   await t('seçici', async () => {
     await win.click('#shareBtn');
     await win.waitForSelector('#picker:not(.hidden)');
@@ -73,6 +103,9 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
       out = await win.evaluate(async () => { const r = await S.screenOut.peerConnection.getStats(); let o, c; r.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') o = x; if (x.type === 'candidate-pair' && x.nominated) c = x; }); return o && { w: o.frameWidth, h: o.frameHeight, fps: o.framesPerSecond, lim: o.qualityLimitationReason, durs: o.qualityLimitationDurations, enc: o.encoderImplementation, codec: r.get(o.codecId)?.mimeType, dp: S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video')?.getParameters().degradationPreference, bwe: c && Math.round((c.availableOutgoingBitrate || 0) / 1000) }; });
       console.log(`INFO ${sec} san sonra:`, st, JSON.stringify(out));
     }
+    ok(await win.evaluate(() => Q.pc === S.screenOut.peerConnection && S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video').getParameters().encodings[0].maxBitrate === Q.ctl.rung.kbps * 1000), 'Keyfiyyət tənzimləyicisi işləyir: ' + JSON.stringify(await win.evaluate(() => DM.last.media.quality)));
+    await win.waitForFunction(() => Q.rx && Date.now() - Q.rxAt < 5000, null, { timeout: 8000 });
+    ok(true, 'Partnyor aldığı/açdığı fps-i bildirir: ' + JSON.stringify(await win.evaluate(() => Q.rx)));
     ok(out && out.h >= 720, `Film keyfiyyəti tez qalxır: ${st} (≤15 san)`);
     const peak = await V.evaluate(async () => {
       const ac = new AudioContext(); const an = ac.createAnalyser();

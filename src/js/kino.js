@@ -19,7 +19,8 @@ async function startFilm(raw) {
     await window.desktop.film.open(url, filmHD);
     await window.desktop.film.select();
     hideModal(el.picker);
-    await captureDisplay(true, true, true);
+    // Tutma alınmadısa gizli Kino pəncərəsi səslə oynamağa davam etməsin (onu bağlamağa düymə də olmazdı)
+    if (!(await captureDisplay(true, true, true)) && !S.filmShare) await window.desktop.film.nav('close');
   } catch (e) {
     sys('Kino brauzeri açılmadı: ' + e.message, 'warn');
   } finally {

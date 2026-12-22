@@ -55,8 +55,15 @@ function cleanMedia(r) {
 }
 // İstifadəçi jesti yalnız oynatma üçün lazımdır; hər saniyəlik yoxlama ("get") jest kimi göndərilmir
 const GESTURE = new Set(['toggle', 'play']);
+// Səhifə keçidi anında soruşulan çərçivə bəzən HEÇ VAXT cavab vermir (nə nəticə, nə xəta). Limitsiz gözləmə bütün
+// yoxlamanı — pleyer panelini, idarəni və avtomatik bərpanı — tətbiq bağlanana qədər dayandırırdı.
+const ASK_MS = 2000;
 async function runMedia(frame, action, value) {
-  try { return await frame.executeJavaScript(mediaScript(action, value), GESTURE.has(action)); } catch { return null; }
+  let timer;
+  try {
+    const late = new Promise((res) => { timer = setTimeout(() => res(null), ASK_MS); });
+    return await Promise.race([frame.executeJavaScript(mediaScript(action, value), GESTURE.has(action)), late]);
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 async function filmMedia(action, value = 0, rescan = false) {
   if (!filmAlive() || !MEDIA_ACTIONS.has(action)) return { ok: false };
@@ -67,6 +74,7 @@ async function filmMedia(action, value = 0, rescan = false) {
     const r = cleanMedia(await runMedia(frame, 'get', 0));
     if (r && r.d > 0) return { ok: true, ...r };
   }
+  if (!filmAlive()) return { ok: false }; // cavab gözlənilərkən Kino bağlanıb
   if (!frame || action === 'get') {
     // Ən böyük videosu olan çərçivəni tap (YouTube: əsas səhifə; film saytları: çox vaxt iframe)
     const frames = S.film.webContents.mainFrame.framesInSubtree;
