@@ -77,11 +77,33 @@ async function run(dsf) {
     const own = await win.evaluate(() => navigator.mediaDevices.getUserMedia({ video: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: window.__h.id } } }).then((s) => { s.getTracks().forEach((t) => t.stop()); return 'ok'; }, (e) => e.name));
     ok(g && site === 'NotAllowedError' && own === 'ok', `dsf=${dsf}: açıq icazədən sayt istifadə edə bilmir (sayt: ${site}, tətbiq: ${own})`);
   }
-  // Tətbiqin öz yolu: Kino paylaşımı tutucunu açır, paylaşım bitəndə o da bağlanır
-  await win.evaluate(() => { window.__v.srcObject.getTracks().concat(window.__hold?.getTracks() || []).forEach((t) => t.stop()); S.inRoom = true; return startFilm('http://127.0.0.1:8766/fs/'); });
-  await win.waitForTimeout(500);
-  const life = await win.evaluate(() => { const h = S.filmHold, on = !!S.filmShare, a = h?.getTracks()[0].readyState; stopShare(); return { on, a, b: h?.getTracks()[0].readyState, left: S.filmHold }; });
-  ok(life.on && life.left === null && (Number(dsf) > 1 ? life.a === 'live' && life.b === 'ended' : !life.a), `dsf=${dsf}: tutucu paylaşımla açılıb-bağlanır ` + JSON.stringify(life));
+  // Tətbiqin öz yolu: Kino paylaşımı tutucunu açır, paylaşım bitəndə o da bağlanır. Üç dəfə (hər dəfə yeni Kino pəncərəsi);
+  // başlamasa, xətanın özü yazılır
+  await win.evaluate(() => {
+    window.__v.srcObject.getTracks().concat(window.__hold?.getTracks() || []).forEach((t) => t.stop());
+    S.inRoom = true;
+    window.__err = [];
+    const md = navigator.mediaDevices, gdm = md.getDisplayMedia.bind(md);
+    md.getDisplayMedia = async (c) => { const t0 = performance.now(); try { return await gdm(c); } catch (e) { window.__err.push(`${e.name}: ${e.message} (${Math.round(performance.now() - t0)} ms)`); throw e; } };
+  });
+  // Tətbiqdə hər paylaşım yeni pəncərə ilə başlayır; 100%-də isə 1-ci dövr açıq (tam ekran) pəncərədən başlayır
+  if (Number(dsf) > 1) { await win.evaluate(() => window.desktop.film.nav('close')); await win.waitForTimeout(300); }
+  for (let i = 1; i <= 3; i++) {
+    const life = await win.evaluate(async () => {
+      const t0 = performance.now();
+      await startFilm('http://127.0.0.1:8766/fs/');
+      const ms = Math.round(performance.now() - t0), started = !!S.filmShare;
+      await new Promise((r) => setTimeout(r, 500));
+      const h = S.filmHold, on = !!S.filmShare, a = h?.getTracks()[0].readyState;
+      const msg = [...document.querySelectorAll('#messages li')].slice(-2).map((x) => x.textContent.slice(0, 140));
+      stopShare();
+      return { started, on, a, b: h?.getTracks()[0].readyState, left: S.filmHold, ms, err: window.__err, film: S.film, msg, ev: DEVENTS.slice(-6) };
+    });
+    const good = life.on && life.left === null && (Number(dsf) > 1 ? life.a === 'live' && life.b === 'ended' : !life.a);
+    if (good) for (const k of ['err', 'film', 'msg', 'ev']) delete life[k];
+    ok(good, `dsf=${dsf}: tutucu paylaşımla açılıb-bağlanır (${i}) ` + JSON.stringify(life));
+    await win.waitForTimeout(300);
+  }
   await app.close();
 }
 (async () => {

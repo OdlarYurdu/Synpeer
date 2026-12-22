@@ -12,16 +12,17 @@ function toggleShare() {
 }
 
 // Kino-nun "ölçü tutucusu": Chromium tutulan saytın tam ekran ölçüsünü BİRİNCİ tutmadan götürür. Yüksək miqyaslı ekranda əsas
-// tutma birinci olsa, tam ekran 1080p əvəzinə 4K çəkilir və video donur. Buna görə əvvəlcə kiçik (saniyədə 1 kadr) tutma açılır
+// tutma birinci olsa, tam ekran 1080p əvəzinə 4K çəkilir və video donur. Buna görə əvvəlcə kiçik (saniyədə 5 kadr) tutma açılır
 // və paylaşım bitənə qədər qalır. Alınmasa, paylaşım onsuz davam edir (əvvəlki kimi).
-const HOLD_WAIT_MS = 2000;
+const HOLD_WAIT_MS = 4000;
+const HOLD_FPS = 5; // 1 olsa, ilk kadr (açılış) 1–2 saniyə gecikir
 async function filmHoldStart() {
   let late = false;
   try {
     const h = await window.desktop.film.hold?.();
     if (!h) return null;
     const got = navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
-      chromeMediaSource: 'tab', chromeMediaSourceId: h.id, maxWidth: h.width, maxHeight: h.height, maxFrameRate: 1 } } });
+      chromeMediaSource: 'tab', chromeMediaSourceId: h.id, maxWidth: h.width, maxHeight: h.height, maxFrameRate: HOLD_FPS } } });
     got.then((s) => { if (late) stopTracks(s); }, () => {});
     const s = await Promise.race([got, new Promise((_r, rej) => setTimeout(() => { late = true; rej(new Error('timeout')); }, HOLD_WAIT_MS))]);
     dEvent('film-hold', { w: h.width, h: h.height });
