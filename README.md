@@ -23,11 +23,13 @@
 2. Hər ikiniz adınızı və **eyni kodu** yazıb **Otağa qoşul** basırsınız.
 3. Otağı ilk açan **Qəbul et** ilə partnyoru içəri buraxır. Bunu bir dəfə etmək lazımdır, sonra yadda qalır.
 4. **Ekranı paylaş → 🎬 Kino brauzeri** seç, saytın ünvanını yaz (məs. `youtube.com`) və **Aç** bas.
+   Ekran paylaşmadan izləmək üçün orada **Birgə izləmə** düyməsini yandır və **Aç və birgə izlə** bas.
 5. Filmi ikiniz də idarə edə bilərsiniz: ▶/⏸, 10 san irəli/geri, **3·2·1** geri sayım.
 
 ## ✨ Əsas imkanlar
 
 - 🎬 **Kino brauzeri**: film tətbiqin içində açılır, arxa fonda dayanmır, keyfiyyət 1080p-yə, istəsən 60 FPS-ə qədər. Reklam bloklayıcısı da var (🛡️).
+- 👯 **Birgə izləmə (sınaq)**: video hər ikinizin kompüterində ayrıca açılır, yalnız vaxt sinxronlaşır. Keyfiyyət itmir, kompüter az yüklənir. Hər ikinizdə 2.1.4 və ya daha yeni versiya olmalıdır; sayt hesab istəyirsə, hər ikiniz daxil olursunuz.
 - 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə və ya video donsa, səhifə bir neçə saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
 - 🎚️ **Axıcı görüntü**: kompüter və ya internet çatdırmayanda ölçü özü kiçilir, düzələndə geri qalxır.
 - 🔑 **Google girişi**: Kino brauzerində YouTube hesabına daxil olmaq olar (eksperimental).
