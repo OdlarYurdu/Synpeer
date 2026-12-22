@@ -142,5 +142,5 @@
     return { v: s.v, t: Math.max(0, n(s.t)), d: Math.max(0, n(s.d)), rs: n(s.rs), ahead: n(s.ahead), ad: s.ad === true, busy: s.busy === true, e: Number.isFinite(s.e) ? s.e : null };
   }
 
-  return { clock, running, posAt, open, lead, command, ready, referee, otherFilm, videoUrl, cleanLine, cleanSide, W };
+  return { clock, running, posAt, open, lead, command, ready, referee, otherFilm, differs, videoUrl, cleanLine, cleanSide, W };
 });

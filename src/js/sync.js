@@ -19,7 +19,7 @@ const Y = {
   left: false, refused: '', // özüm çıxmışam / çıxanda və ya "Yox" deyəndə açıq olan video: onun əmrləri məni geri çağırmır
   sent: null, // otaq sahibinə təklif etdiyim, cavabı gözlənilən video: { url, d, pos }
   // Sayt ünvanını səhifəni yeniləmədən dəyişib: yeni ünvan / dəyişəndən əvvəl bu pleyerdəki filmin uzunluğu; own — indiki uzunluq
-  alias: '', moved: 0, own: 0,
+  alias: '', moved: 0, own: 0, movedAt: 0, same: false, // same: dəyişəndən sonra da həmin film davam edir
   newAt: 0, lateAt: 0, opens: [],
 };
 const syncOn = () => Y.on;
@@ -170,12 +170,17 @@ if (canSync) {
   window.desktop.watch.onNav((n) => {
     if (!Y.on) return;
     const url = SyncLib.videoUrl(n.url);
-    if (url && Y.T && (url === Y.T.url || url === Y.alias)) { Y.page = url; Y.match = true; Y.user = false; pushLine(); return; } // eyni video (yenilənib)
+    if (url && Y.T && (url === Y.T.url || url === Y.alias)) { // eyni video (yenilənib və ya ünvana qayıdıb)
+      if (url !== Y.page) { Y.movedAt = Date.now(); Y.same = false; }
+      Y.page = url; Y.match = true; Y.user = false;
+      pushLine();
+      return;
+    }
     if (url === Y.page && !n.user) return;
     Y.page = url || '';
     // Sayt səhifəni yeniləmədən ünvanını dəyişdi (seriya, ölçü, "davam et" nişanı): film həmindirsə, heç nə dəyişmir
     if (n.inPage && Y.match && Y.T && url && !isYT(url)) {
-      Y.alias = url;
+      Y.alias = url; Y.movedAt = Date.now(); Y.same = false;
       if (Y.own || n.user) Y.moved ||= Y.own || Y.T.d; // pleyer hələ yoxdursa, bu, saytın açılışda öz ünvanını düzəltməsidir
       return;
     }
@@ -199,7 +204,9 @@ function pickVideo(st) {
     // Ünvanı dəyişən səhifədə başqa film başlayıb (növbəti seriya) — nə vaxt başlamasından asılı olmayaraq. Yalnız xəttin
     // uzunluğu ilə müqayisə etmək olmaz: iki tərəfdə fərqli nüsxə açılsa, səhifələr bir-birini dəyişib dövr edərdi
     if (!Y.moved) Y.own = Y.film.d;
-    else if (Math.abs(Y.film.d - Y.moved) > 1 && Math.abs(Y.film.d - Y.T.d) > 1) { newFilm(); proposeVideo(Y.page, Y.film.d); }
+    else if (Math.abs(Y.film.d - Y.moved) <= 1) Y.same ||= Date.now() - Y.movedAt > 15000;
+    // Film ünvan dəyişəndən sonra da davam edibsə, bir az fərqli uzunluq həmin filmin başqa nüsxəsidir (dublyaj, server)
+    else if (Y.same ? SyncLib.differs(Y.film.d, Y.T) : Math.abs(Y.film.d - Y.T.d) > 1) { newFilm(); proposeVideo(Y.page, Y.film.d); }
     return;
   }
   if (Y.sent?.url !== Y.page) proposeVideo(Y.page, Y.film.d);
@@ -222,7 +229,11 @@ function answerAsk(ok) {
   Y.ask = null;
   hideModal(el.watchAsk);
   if (!a) return;
-  if (ok) { Y.trusted.add(a.host); Y.left = false; a.yes(); } else a.no();
+  if (!ok) { a.no(); return; }
+  const was = Y.left;
+  Y.trusted.add(a.host);
+  Y.left = false;
+  a.yes(was);
 }
 el.watchYes.onclick = () => answerAsk(true);
 el.watchNo.onclick = () => answerAsk(false);
@@ -253,9 +264,11 @@ function followLine(T) {
   };
   if (T.url === Y.refused) { no(); return; }
   if (Y.ask?.url !== T.url && !openBudget()) { sys(`${S.peerName} videonu çox tez-tez dəyişdi — tək izləyirsən.`, 'warn'); no(); return; }
-  askOpen(T.url, askFirst(), () => {
+  askOpen(T.url, askFirst(), (was) => {
     newFilm();
     Y.peerOut = Y.user = false; Y.match = true; Y.sent = null; Y.page = T.url; Y.T = T;
+    // Çıxmışdım və sahib məni çıxmış sayır: qayıtdığımı bildir, yoxsa film onda tək gedər
+    if (was) send({ type: 'sy-open', url: T.url, d: T.d, pos: T.pos });
     syncView(T.url).catch((e) => sys('Video açılmadı: ' + e.message, 'warn'));
   }, no);
 }
@@ -273,7 +286,7 @@ function onSyncMsg(d) {
       if (syncHost()) { if (Y.T) send({ type: 'sy-line', T: Y.T }); else send({ type: 'sy-none' }); } else syncBurst();
       return;
     case 'sy-none': // otaq sahibində hələ video yoxdur; məndə qalıbsa, onunla davam edirik
-      if (!syncHost() && Y.on && Y.T && !Y.peerOut) send({ type: 'sy-open', url: Y.T.url, d: Y.T.d, pos: Y.T.pos });
+      if (!syncHost() && Y.on && Y.T && !Y.peerOut && !Y.sent) send({ type: 'sy-open', url: Y.T.url, d: Y.T.d, pos: Y.T.pos });
       return;
     case 'sy-ping':
       if (syncHost() && Number.isFinite(d.a)) send({ type: 'sy-pong', a: d.a, b: now });

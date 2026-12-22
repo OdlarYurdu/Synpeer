@@ -7,7 +7,7 @@ const mk = require('./sync-sim');
 const Y1 = 'https://www.youtube.com/watch?v=aaaaaaaaaaa', Y2 = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
 const Y3 = 'https://www.youtube.com/watch?v=ccccccccccc';
 const F = 'https://film.example/a', G = 'https://second.example/b', IP = 'http://93.184.216.34/a';
-const films = () => ({ [Y1]: { d: 600 }, [Y2]: { d: 700 }, [Y3]: { d: 800 }, [F]: { d: 5000 }, [F + '?ep=1']: { d: 5000 }, [F + '?ep=2']: { d: 4000 }, [G]: { d: 4000 }, [IP]: { d: 5000 } });
+const films = () => ({ [Y1]: { d: 600 }, [Y2]: { d: 700 }, [Y3]: { d: 800 }, [F]: { d: 5000 }, [F + '?ep=1']: { d: 5000 }, [F + '?ep=2']: { d: 4000 }, [F + '?ep=3']: { d: 5040 }, [G]: { d: 4000 }, [IP]: { d: 5000 } });
 async function start(url = Y1, f = films()) {
   const s = mk(f);
   s.connect();
@@ -258,4 +258,52 @@ test('təklif cavab gözləyərkən verilən əmr onu itirmir: "Yox"dan sonra vi
   s.A.x('el.watchNo.onclick()'); await s.run(8000);
   assert.strictEqual(s.B.view.url, Y2);
   assert.ok(await s.B.moving(), s.B.st());
+});
+test('qonaq çıxdığı anda sahib yeni film açır, qonaq "Aç" deyir: yenidən birlikdə', async () => {
+  const s = await start();
+  s.A.nav(G, true); await s.run(20); // film tapılıb göndərilir
+  while (!s.A.log.some((x) => x[2] === 'sy-line' && s.A.x('Y.T.url') === G)) await s.run(20);
+  s.B.x('syncClose()'); await s.run(3000);
+  assert.ok(asked(s.B));
+  s.B.x('el.watchYes.onclick()'); await s.run(15000);
+  await together(s, 'qayıdış');
+});
+test('sayt ünvanını dəyişəndən sonra dublyaj dəyişir (film 3 san uzun): yer itmir', async () => {
+  const s = await start(F);
+  await s.run(20000);
+  s.A.navInPage(F + '?ep=1'); await s.run(40000);
+  const n = opens(s);
+  s.A.view.video.setD(5003); await s.run(20000);
+  assert.strictEqual(opens(s), n);
+  await together(s, 'dublyaj');
+  assert.ok(t(s.A) > 70, String(t(s.A)));
+});
+test('mini-pleyer: köhnə film oynayarkən yeni səhifə açılır, yeni film xeyli sonra başlayır', async () => {
+  const s = await start(F);
+  s.A.view.url = F + '?ep=2';
+  s.A.navInPage(F + '?ep=2'); await s.run(40000);
+  s.A.view.video.setD(4000); await s.run(15000);
+  assert.strictEqual(s.B.view.url, F + '?ep=2');
+  await together(s, 'yeni film');
+});
+test('başqa seriyaya baxıb qayıdandan sonra həmin seriya yenidən açılır: hər ikisində dəyişir', async () => {
+  const s = await start(F);
+  const go = async (url, d, ms) => { s.A.view.url = url; if (d) s.A.view.video.setD(d); s.A.navInPage(url); await s.run(ms); };
+  await s.run(5000);
+  await go(F + '?ep=3', 0, 3000); // yalnız baxır, köhnə film oynayır
+  await go(F, 0, 20000);
+  await go(F + '?ep=3', 5040, 15000); // uzunluq fərqi 2 %-dən azdır
+  assert.strictEqual(s.B.view.url, F + '?ep=3');
+  await together(s, 'seriya');
+});
+test('əlaqə qayıdan anda seçilən video köhnə filmlə əvəz olunmur', async () => {
+  const s = await start();
+  s.drop(); await s.run(2000);
+  s.A.x('syncClose()'); await s.run(1000);
+  s.connect(); s.B.nav(Y2, true);
+  await s.run(5000);
+  if (asked(s.A)) s.A.x('el.watchYes.onclick()');
+  await s.run(12000);
+  assert.strictEqual(s.A.view?.url, Y2, s.A.st());
+  await together(s, 'yeni video');
 });
