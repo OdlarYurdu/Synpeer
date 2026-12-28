@@ -3,7 +3,7 @@
 // Partnyorun dekoderi çatdırmırsa, o tərəf bunu 'vq' mesajı ilə bildirir (yalnız iki ədəd: alınan və açılan fps).
 'use strict';
 
-const Q = { ctl: null, pc: null, base: null, key: '', film: false, rx: null, rxAt: 0, why: null, lowSince: 0, warned: false, changes: 0, busy: false, filmFps: 30, fpsBusy: false };
+const Q = { ctl: null, pc: null, base: null, key: '', film: false, rx: null, rxAt: 0, why: null, lowSince: 0, warned: false, changes: 0, busy: false, filmFps: 30, fpsBusy: false, rate: null };
 const shareFps = () => (store.get('wp-fps') === '60' ? 60 : 30); // istifadəçinin icazə verdiyi ən çox
 const captureFps = (film = S.filmShare) => (film ? Q.filmFps : shareFps());
 
@@ -27,7 +27,7 @@ async function filmFpsSync(videoFps) {
 function qualityStart(pc) {
   if (Q.pc === pc) return;
   const s = S.screenStream?.getVideoTracks()[0]?.getSettings() || {};
-  Object.assign(Q, { pc, film: S.filmShare, base: null, key: '', rx: null, rxAt: 0, why: null, lowSince: 0, changes: 0 });
+  Object.assign(Q, { pc, film: S.filmShare, base: null, key: '', rx: null, rxAt: 0, why: null, lowSince: 0, changes: 0, rate: QualityLib.bitrate() });
   qualityLadder(s.width || (filmHD ? 1920 : 1600), s.height || (filmHD ? 1080 : 900));
 }
 function qualityStop() { Q.ctl = Q.pc = Q.base = null; Q.key = ''; }
@@ -41,8 +41,12 @@ function qualityLadder(w, h, fpsOnly = false) {
   // Paylaşılan pəncərə ölçüsünü və ya film kadr sürətini dəyişib: tapılmış pillə (hündürlük) saxlanılır
   if (cur) i = QualityLib.reindex(rungs, cur, { index, start: i, hw: preferH264, fpsOnly });
   Q.ctl = QualityLib.controller(rungs, i);
+  qualityRate();
   qualityApply();
 }
+
+// 1080p-nin bitrate həddi internetə görə 8–14 Mbit/s (lib/quality-lib.js). true — hədd dəyişib
+const qualityRate = (avail) => Q.rate.tick(Q.ctl.rung, { hw: preferH264 && !!h264Hw, avail }, performance.now()) !== null;
 
 async function qualityApply() {
   const pc = Q.pc, r = Q.ctl?.rung;
@@ -51,7 +55,7 @@ async function qualityApply() {
   try {
     const p = sender.getParameters();
     if (!p.encodings?.length) return;
-    p.encodings[0].maxBitrate = r.kbps * 1000;
+    p.encodings[0].maxBitrate = Q.rate.kbps * 1000;
     p.encodings[0].maxFramerate = r.fps;
     p.encodings[0].scaleResolutionDownBy = Math.max(1, r.scale);
     // Uyğunlaşmanı yalnız biz edirik: Chromium özü ölçünü 144p-yə qədər, 'maintain-resolution' rejimində isə FPS-i salardı
@@ -94,6 +98,7 @@ function qualityTick(media) {
     Q.changes++;
     if (ch.why !== 'recovered' && ch.why !== 'no-gain') Q.why = ch.why; // son həqiqi səbəb qalır
     const r = Q.ctl.rung;
+    qualityRate();
     dEvent('quality-step', { h: Math.round(r.h), fps: r.fps, why: ch.why, m });
     qualityApply();
     if (ch.why === 'no-gain' && !Q.warned) {
@@ -101,8 +106,9 @@ function qualityTick(media) {
       sys('⚠️ Film az kadrla gedir və görüntünü kiçiltmək kömək etmir: videokart və ya prosessor başqa işlə doludur. Ağır proqramları bağla; səbəb Diaqnostika → Nəticə-dədir.', 'warn');
     }
   }
+  if (qualityRate(m.avail)) { dEvent('quality-rate', { kbps: Q.rate.kbps, avail: m.avail }); qualityApply(); }
   const r = Q.ctl.rung;
-  media.quality = { h: Math.round(r.h), fps: r.fps, step: Q.ctl.index, why: Q.why, changes: Q.changes, src: Q.key, rx: m.rx };
+  media.quality = { h: Math.round(r.h), fps: r.fps, maxKbps: Q.rate.kbps, step: Q.ctl.index, why: Q.why, changes: Q.changes, src: Q.key, rx: m.rx };
   // Keyfiyyət 15 san-dən çox aşağıdırsa, səbəb və çarə bir dəfə yazılır
   const low = Q.ctl.index > 0 && r.h <= 560;
   if (!low) { Q.lowSince = 0; return; }

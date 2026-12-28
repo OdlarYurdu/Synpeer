@@ -109,6 +109,56 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok(L.v.width >= L.th.width - 2 && L.v.bottom <= L.dock.top + 4, `Film tam enlidir (${Math.round(L.v.width)}/${Math.round(L.th.width)}) və düymələrin üstündə bitir`);
     await B.screenshot({ path: `${SP}/v15-strip-viewer.png` });
   });
+  // 7b. Kameralar filmin üstünə daşınır, ölçüsü dəyişir, yeri yadda qalır, düymə ilə qayıdır
+  await t('sərbəst kameralar', async () => {
+    const box = (s) => B.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; }, s);
+    const drag = async (x, y, x2, y2) => { await B.mouse.move(x, y); await B.mouse.down(); await B.mouse.move((x + x2) / 2, (y + y2) / 2, { steps: 4 }); await B.mouse.move(x2, y2, { steps: 4 }); await B.mouse.up(); await B.waitForTimeout(300); };
+    const film0 = await box('#stageVideo');
+    let c = await box('#remoteTile');
+    await drag(c.x + 20, c.y + 40, 200, film0.y + 200);
+    c = await box('#remoteTile');
+    ok(c.w >= 238 && c.x < 220 && c.y > film0.y && await B.evaluate(() => !S.pinCam), `Partnyorun kamerası filmin üstündədir (${Math.round(c.x)},${Math.round(c.y)} · ${Math.round(c.w)}px), film ilə yer dəyişmir`);
+    await B.click('#volBtn');
+    const l = await box('#localTile');
+    await drag(l.x + 20, l.y + 40, 5000, 5000);
+    const c2 = await box('#remoteTile');
+    ok(await B.evaluate(() => !anyPopOpen() && !hoverChrome) && Math.abs(c2.y - c.y) < 2 && Math.abs(c2.x - c.x) < 2, 'Daşıyanda açıq panel bağlanır, zolaq daralanda o biri kamera yerində qalır');
+    const [m, dock, film] = [await box('#localTile'), await box('#dock'), await box('#stageVideo')];
+    ok(m.b <= dock.y + 1 && m.r <= film.r && m.b > film.b - 20, 'Öz kameram küncə dirənir, düymələrin üstünə düşmür');
+    ok(film.h > film0.h + 30, `Yuxarı zolaq boşaldı → film böyüdü (${Math.round(film0.h)} → ${Math.round(film.h)}px)`);
+    c = await box('#remoteTile');
+    const k = await B.evaluate(() => el.remoteTile.dataset.grip);
+    await drag(k.includes('w') ? c.x + 5 : c.r - 5, k.includes('n') ? c.y + 5 : c.b - 5, k.includes('w') ? c.x - 95 : c.r + 95, k.includes('n') ? c.y + 5 : c.b - 5);
+    const big = await box('#remoteTile');
+    ok(big.w > c.w + 80 && Math.abs(big.w / big.h - 16 / 9) < 0.02 && await B.evaluate(() => !S.pinCam), `Künclə ölçü dəyişir (${Math.round(c.w)} → ${Math.round(big.w)}px)`);
+    const m2 = await box('#localTile'); // sağ aşağı küncdədir: tutacaq sol yuxarıda
+    await drag(m2.x + 5, m2.y + 5, m2.x - 75, m2.y + 5);
+    const big2 = await box('#localTile');
+    ok(big2.w > m2.w + 60 && Math.abs(big2.r - m2.r) < 2 && Math.abs(big2.b - m2.b) < 2, `Öz kameramın ölçüsü də dəyişir (${Math.round(m2.w)} → ${Math.round(big2.w)}px), qarşı künc yerindədir`);
+    await B.screenshot({ path: `${SP}/v216-free-cams.png` });
+    const saved = JSON.parse(await B.evaluate(() => localStorage.getItem('wp-cams')));
+    ok(saved.remote && saved.local && await A.evaluate(() => !Cams.pos.remote && !Cams.pos.local), 'Yer yadda saxlanılır, partnyorun ekranına təsir etmir');
+    // Film yoxdursa, partnyorun kamerası gizlidir (səhnədədir): öz kameranı daşımaq onun yaddaşdakı yerini pozmamalıdır
+    await B.evaluate(() => el.remoteTile.classList.add('hidden'));
+    const l3 = await box('#localTile');
+    await drag(l3.x + 60, l3.y + 60, l3.x - 100, l3.y - 40);
+    const l4 = await box('#localTile');
+    await drag(l4.x + 60, l4.y + 60, 5000, 5000);
+    await B.evaluate(() => el.remoteTile.classList.remove('hidden'));
+    const pos = await B.evaluate(() => JSON.parse(localStorage.getItem('wp-cams')).remote);
+    ok(l4.x < l3.x - 80 && ['x', 'y', 'w'].every((k) => Math.abs(pos[k] - saved.remote[k]) < 0.01), `Gizli kameranın yeri yaddaşda qalır (${JSON.stringify(pos)})`);
+    await B.setViewportSize({ width: 900, height: 620 }); await B.waitForTimeout(400);
+    const [s, f2] = [await box('#localTile'), await box('#stageVideo')];
+    ok(s.r <= f2.r + 1 && s.b <= f2.b + 1 && s.r > f2.r - 20, 'Pəncərə kiçiləndə kamera küncdə qalır');
+    await B.setViewportSize({ width: 1280, height: 720 }); await B.waitForTimeout(400);
+    await B.click('#remoteTile'); await B.waitForTimeout(400);
+    ok(await B.evaluate(() => S.pinCam), 'Daşınmış kameraya klik yenə film ilə yer dəyişir');
+    await B.keyboard.press('KeyP'); await B.waitForTimeout(300);
+    for (const id of ['remoteTile', 'localTile']) { await B.hover('#' + id); await B.click(`#${id} .tile-home`); }
+    await B.waitForTimeout(300);
+    const [r0, l0, f3] = [await box('#remoteTile'), await box('#localTile'), await box('#stageVideo')];
+    ok(Math.abs(r0.y - l0.y) < 4 && r0.b <= f3.y + 2 && Math.abs(f3.h - film0.h) < 2 && await B.evaluate(() => !S.pinCam), 'Düymə kameraları əvvəlki yerinə qaytarır');
+  });
   await t('mikrofon ayrılır', async () => {
     const old = await A.evaluate(() => { const x = realTrack('audio'); x.stop(); x.dispatchEvent(new Event('ended')); return x.id; });
     await B.waitForFunction(() => !S.remoteMicOn, null, { timeout: 5000 });

@@ -29,9 +29,10 @@ function setupDisplayMedia(ses) {
     if (choice.film) {
       if (!filmAlive()) return callback({});
       // Sayt birbaşa tutulur (tab capture): yalnız filmin səsi gedir, pəncərə gizli olsa da kadr axır.
-      // enableLocalEcho — film səni də eşidilsin (yoxsa tutularkən lokal səs söndürülür).
+      // Tutularkən gizli pəncərənin öz səsi susur (enableLocalEcho: false): tutulan səsi tətbiq özü çalır (ui.js, filmAudio),
+      // ona görə paylaşan da səsi yalnız özündə dəyişə bilir.
       const frame = S.film.webContents.mainFrame;
-      return callback({ video: frame, audio: frame, enableLocalEcho: true });
+      return callback({ video: frame, audio: frame, enableLocalEcho: false });
     }
     try {
       let video = lastSources.get(choice.id);

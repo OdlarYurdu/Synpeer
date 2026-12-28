@@ -292,9 +292,11 @@ body.idle .topbar > * { pointer-events: none; }
 .switch small { display: block; color: var(--muted); font-size: 11.5px; }
 
 /* ---------- Kameralar ---------- */
-.cams { position: absolute; top: 66px; right: 16px; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
-  transition: transform .35s var(--ease), opacity .35s var(--ease); }
-.cams.collapsed { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+.cams { position: absolute; inset: 0; z-index: 4; padding: 66px 16px 0; overflow: hidden; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  transition: transform .35s var(--ease), opacity .35s var(--ease), visibility .35s; }
+.cams .tile { flex: none; pointer-events: auto; touch-action: none; }
+.cams.collapsed { transform: translateX(40px); opacity: 0; visibility: hidden; }
 .tile { position: relative; width: 208px; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden;
   background: var(--surface-solid); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-md);
   transition: box-shadow .2s; }
@@ -308,8 +310,19 @@ body.idle .topbar > * { pointer-events: none; }
 .tile-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mic-ind { width: 13px; height: 13px; color: #ff8a8f; }
 #remoteTile { width: var(--tile-w, 320px); cursor: pointer; }
+/* Sərbəst kamera: yerini və ölçüsünü cams.js qoyur */
+.tile.free { position: absolute; }
+#localTile { cursor: grab; }
+#cams .tile.free.dragging { cursor: grabbing; transition: none; box-shadow: 0 0 0 2px var(--accent), var(--shadow-lg); }
+.tile-home { position: absolute; top: 8px; left: calc(50% - 14px); display: none; place-items: center; width: 28px; height: 28px; z-index: 2;
+  border-radius: 8px; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity .15s, background .15s; }
+.tile-home .i { width: 16px; height: 16px; }
+.tile-home:hover { background: rgba(0, 0, 0, 0.85); }
+.tile.free .tile-home { display: grid; }
+.tile.free:hover .tile-home, .tile-home:focus-visible { opacity: 1; }
 #remoteTile.pinned video { object-fit: contain; background: #000; }
-#remoteTile.resizing { transition: none; user-select: none; }
+#localTile:not(.free) .resize-grip { display: none; }
+.tile.resizing { transition: none; user-select: none; }
 .tile-swap { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 28px; height: 28px;
   border-radius: 8px; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity .15s; }
 .tile-swap .i { width: 16px; height: 16px; }
@@ -317,7 +330,11 @@ body.idle .topbar > * { pointer-events: none; }
   opacity: 0; transition: opacity .15s;
   background: linear-gradient(225deg, transparent 50%, rgba(255, 255, 255, .85) 50%, rgba(255, 255, 255, .85) 58%,
     transparent 58%, transparent 68%, rgba(255, 255, 255, .85) 68%, rgba(255, 255, 255, .85) 76%, transparent 76%); }
-#remoteTile:hover .tile-swap, #remoteTile:hover .resize-grip, #remoteTile.resizing .resize-grip { opacity: 1; }
+#remoteTile:hover .tile-swap, .tile:hover .resize-grip, .tile.resizing .resize-grip { opacity: 1; }
+.tile.free .resize-grip, .room.screen-mode .tile.free .resize-grip { display: block; }
+.tile.free[data-grip="se"] .resize-grip { left: auto; right: 0; transform: scaleX(-1); cursor: nwse-resize; }
+.tile.free[data-grip="ne"] .resize-grip { left: auto; right: 0; bottom: auto; top: 0; transform: scale(-1); }
+.tile.free[data-grip="nw"] .resize-grip { bottom: auto; top: 0; transform: scaleY(-1); cursor: nwse-resize; }
 #localTile { width: 176px; }
 
 /* Meet tərzi: heç nə paylaşılmayanda partnyorun kamerası səhnədə */
@@ -606,6 +623,12 @@ body.idle .media-bar { transform: translate(-50%, 14px); }
   font-size: 12.5px; font-weight: 600; background: var(--accent-soft); color: var(--accent-text); transition: background .15s, color .15s; }
 .mb-chip:hover { background: var(--accent); color: #fff; }
 .mb-chip .i { width: 15px; height: 15px; }
+/* Filmin səsi: həmişə pleyer panelində; ortadakı xətt 100 %-dir (birgə izləmədə 100 % sondur) */
+.mb-vol { display: flex; align-items: center; gap: 2px; flex: none; }
+.mb-vol .mb-btn[aria-pressed="true"] { color: #ff8a8f; }
+.mb-vol input { -webkit-appearance: none; appearance: none; width: 88px; height: 4px; margin: 0 6px 0 0; border-radius: 99px; cursor: pointer;
+  background: linear-gradient(90deg, var(--accent) var(--fill, 50%), rgba(255, 255, 255, 0.16) var(--fill, 50%)); }
+.mb-vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; }
 /* Paylaşan tərəfdə film pleyer panelinin də altında qalmasın */
 .stage.film-ctl.has-media #stageVideo { height: calc(100% - 262px); }
 
@@ -634,7 +657,7 @@ body.idle .media-bar { transform: translate(-50%, 14px); }
 }
 @media (max-width: 860px) {
   .tile { width: 132px; }
-  .cams { top: 58px; right: 10px; }
+  .cams { padding: 58px 10px 0; }
   #remoteTile { width: min(var(--tile-w, 320px), 46vw); }
   #localTile { width: 120px; }
   #shareLabel { display: none; }
@@ -651,6 +674,7 @@ body.idle .media-bar { transform: translate(-50%, 14px); }
   .stage-label { bottom: 84px; }
   .media-bar { bottom: 80px; }
   .mb-time { display: none; }
+  .mb-vol input { width: 60px; }
 }
 @media (max-width: 560px) {
   #volBtn, #soundBtn { display: none; }
@@ -684,8 +708,9 @@ body.idle .media-bar { transform: translate(-50%, 14px); }
 
 .room.screen-mode .topbar { right: var(--cams-w, 0px); padding: 8px 12px 0; background: none; }
 .room.screen-mode .film-bar { top: 48px; left: 12px; width: calc(100% - var(--cams-w, 0px) - 24px); min-width: 0; }
-.room.screen-mode .cams { top: 8px; right: 12px; flex-direction: row; align-items: flex-start; gap: 8px; }
-.room.screen-mode .cams.collapsed { transform: translateY(calc(-100% - 16px)); }
+.room.screen-mode.strip-slim .theater { --strip: 52px; }
+.room.screen-mode .cams { padding: 8px 12px 0; flex-direction: row; justify-content: flex-end; align-items: flex-start; gap: 8px; }
+.room.screen-mode .cams.collapsed { transform: translateY(-40px); }
 .room.screen-mode #remoteTile, .room.screen-mode #localTile { width: auto; height: calc(var(--strip) - 12px); aspect-ratio: 16 / 9; border-radius: 12px; }
 .room.screen-mode .resize-grip { display: none; }
 .room.screen-mode .tile-label { left: 6px; bottom: 5px; padding: 1px 7px; font-size: 11px; }

@@ -27,7 +27,7 @@ async function launch(name) {
   await win.setViewportSize?.({ width: 1000, height: 700 }).catch(() => {});
   await win.waitForSelector('#joinBtn');
   await win.waitForLoadState('load');
-  await win.waitForFunction(() => S.hasMicDevice, null, { timeout: 15000 });
+  await win.waitForFunction(() => typeof S !== 'undefined' && S.hasMicDevice, null, { timeout: 15000 });
   // Pleyer çərçivəsində kod (ən böyük videosu olan çərçivə)
   const player = (code) => app.evaluate(async ({ webContents }, code) => {
     const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview');
@@ -183,6 +183,21 @@ async function gap(A, B, ms = 2000) {
     ok(s.a.p && s.b.p && s.d < 0.021, `Saytın pleyerinə klik → ikisi də dayanır (fərq ${(s.d * 1000).toFixed(1)} ms)`);
   });
 
+  await t('səs və kamera', async () => {
+    await A.win.evaluate(() => setFilmVol(2));
+    ok(await A.win.evaluate(() => el.mbVol.max === '1' && volLevel() === 1), 'Birgə izləmədə səs 100 %-də dayanır');
+    await A.win.evaluate(() => setFilmVol(0.4));
+    await Z(1500);
+    ok(Math.abs(await A.player('document.querySelector("video").volume') - 0.4) < 0.01 && await B.player('document.querySelector("video").volume') === 1, 'Slayder saytın pleyerinə keçir, partnyorda dəyişmir');
+    await A.win.evaluate(() => setFilmVol(1));
+    const c = await A.win.evaluate(() => { const r = el.remoteTile.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 30 }; });
+    await A.win.mouse.move(c.x, c.y); await A.win.mouse.down(); await A.win.mouse.move(400, 250, { steps: 5 }); await A.win.mouse.move(150, 400, { steps: 5 }); await A.win.mouse.up();
+    await Z(300);
+    const r = await A.win.evaluate(() => { const t = el.remoteTile.getBoundingClientRect(), v = el.watchView.getBoundingClientRect(), e = document.elementFromPoint(t.left + 40, t.top + 40); return { on: el.remoteTile.contains(e), in: t.top >= v.top && t.bottom <= v.bottom, x: t.left, busy: Cams.busy }; });
+    ok(r.on && r.in && r.x < 160 && r.busy === null, 'Kamera saytın (webview) üstünə daşınır');
+    await A.win.screenshot({ path: `${OUT}/v216-watch-cam.png` });
+    await A.win.evaluate(() => el.remoteTile.querySelector('.tile-home').click());
+  });
   await t('youtube', async () => {
     await A.win.evaluate(() => { el.fbUrl.value = 'https://youtu.be/dQw4w9WgXcQ?t=5'; el.fbForm.requestSubmit(); });
     await both(() => /v=dQw4w9WgXcQ$/.test(Y.T?.url || ''), null, 10000);

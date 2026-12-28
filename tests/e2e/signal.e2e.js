@@ -4,13 +4,32 @@ const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('..
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const DEAD = 'wss://127.0.0.1:9/peerjs?key=peerjs';
+// Testin öz Nostr relay-ləri: hər ünvan ayrı relay-dir, hadisə yalnız həmin relay-in uyğun abunələrinə gedir (saxlanılmır)
+const hubs = new Map(); // ünvan → Set({ ws, subs })
+const localRelays = (ctx) => ctx.routeWebSocket(/^wss:\/\/(offchain\.pub|nos\.lol|relay\.damus\.io|relay\.primal\.net)\/?$/, (ws) => {
+  const url = ws.url().replace(/\/$/, ''), me = { ws, subs: new Map() };
+  if (!hubs.has(url)) hubs.set(url, new Set());
+  const hub = hubs.get(url);
+  hub.add(me);
+  ws.onClose(() => hub.delete(me));
+  ws.onMessage((raw) => {
+    const [type, a, filter] = JSON.parse(raw);
+    if (type === 'REQ') { me.subs.set(a, filter); ws.send(JSON.stringify(['EOSE', a])); }
+    if (type === 'CLOSE') me.subs.delete(a);
+    if (type !== 'EVENT') return;
+    ws.send(JSON.stringify(['OK', a.id, true, '']));
+    const topics = a.tags.filter((x) => x[0] === 't').map((x) => x[1]);
+    for (const c of hub) for (const [id, f] of c.subs) if (f.kinds.includes(a.kind) && f['#t'].some((x) => topics.includes(x))) c.ws.send(JSON.stringify(['EVENT', id, a]));
+  });
+});
 (async () => {
   const b = await chromium.launch({
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
     proxy: PROXY,
   });
-  const mk = async (room, name, cfg) => {
+  const mk = async (room, name, cfg, local) => {
     const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
+    if (local) await localRelays(ctx);
     const p = await ctx.newPage();
     p.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fails++; });
     await p.goto(`${APP_URL}/index.html?room=${room}`);
@@ -21,13 +40,13 @@ const DEAD = 'wss://127.0.0.1:9/peerjs?key=peerjs';
     await p.click('#joinBtn');
     return p;
   };
-  const scenario = async (label, cfgA, cfgB, expect = true) => {
+  const scenario = async (label, cfgA, cfgB, expect = true, local = false) => {
     const room = 'sig-' + Math.random().toString(36).slice(2, 8);
     const t0 = Date.now();
-    const A = await mk(room, 'Haci', cfgA);
+    const A = await mk(room, 'Haci', cfgA, local);
     try { await A.waitForFunction(() => S.role === 'host' && S.peer?.open, null, { timeout: 20000 }); } catch { ok(false, `${label}: A host olmadı`); }
     const tHost = Date.now() - t0;
-    const B = await mk(room, 'Stark', cfgB);
+    const B = await mk(room, 'Stark', cfgB, local);
     let connected = false;
     try {
       await A.waitForSelector('#admit:not(.hidden)', { timeout: 30000 });
@@ -55,8 +74,9 @@ const DEAD = 'wss://127.0.0.1:9/peerjs?key=peerjs';
   await scenario('Qarışıq: A-da server ölü', { real: DEAD }, null);
   // Relay-lərin yalnız biri ortaqdır və B-də o, ən son açılır (CI-də damus 503 qaytaranda olduğu kimi):
   // sorğu hər yeni açılan relay-də təkrarlanmasa, ikisi də "host" olur və bir-birini tapmır
+  // İctimai relay-lər vaxtaşırı çökür, ona görə bu ssenaridə relay-lər testin içindədir (bax: localRelays)
   await scenario('Qarışıq: A-da server ölü, ortaq relay B-də gec açılır', { real: DEAD, relays: ['wss://offchain.pub', 'wss://nos.lol'] },
-    { relays: ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://offchain.pub'], delay: { 'wss://offchain.pub': 1500 } });
+    { relays: ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://offchain.pub'], delay: { 'wss://offchain.pub': 1500 } }, true, true);
   await b.close();
   console.log(fails ? `\n${fails} FAIL` : '\nALL PASS');
   process.exit(fails ? 1 : 0);

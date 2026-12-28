@@ -39,16 +39,17 @@ function layoutBars() {
   const th = el.theater;
   const dockW = el.dock.offsetWidth || 560;
   th.style.setProperty('--dock-w', `${dockW}px`);
-  th.style.setProperty('--cams-w', sm && !el.cams.classList.contains('collapsed') ? `${el.cams.offsetWidth + 24}px` : '0px');
+  th.style.setProperty('--cams-w', `${camsDock(sm)}px`);
   const media = sm && !el.mediaBar.classList.contains('hidden');
-  const row = media && th.clientWidth - dockW - 36 >= 460;
+  const row = media && th.clientWidth - dockW - 36 >= 580;
   el.room.classList.toggle('bars-row', row);
   el.room.classList.toggle('bars-stack', media && !row);
+  camsPlace();
 }
 let layoutRaf = 0;
 const queueLayout = () => { if (!layoutRaf) layoutRaf = requestAnimationFrame(() => { layoutRaf = 0; layoutBars(); }); };
 window.addEventListener('resize', queueLayout);
-if (window.ResizeObserver) { const ro = new ResizeObserver(queueLayout); ro.observe(el.theater); ro.observe(el.dock); ro.observe(el.cams); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(queueLayout); ro.observe(el.theater); ro.observe(el.dock); ro.observe(el.remoteTile); ro.observe(el.localTile); }
 
 function renderMedia() {
   const on = mediaVisible();
@@ -135,6 +136,7 @@ for (const ev of ['pointerup', 'pointercancel', 'blur']) el.mbSeek.addEventListe
 el.mbCount.onclick = () => { send({ type: 'cd' }); startCountdown(); };
 if (hasFilm) {
   window.desktop.film.onMedia((st) => {
+    if (document.readyState === 'loading') return; // sync.js hələ yüklənməyib; vəziyyət saniyədə bir təzələnir
     if (syncOn()) { pickVideo(st); return; }
     if (!mediaLocal()) { if (M.st && !mediaRemote()) setMedia(null); return; }
     setMedia(st);

@@ -41,7 +41,8 @@ if (hasFilm) {
     S.film = st && typeof st === 'object' ? st : { open: false };
     if (!S.film.open && S.filmShare) stopShare(); // pəncərə bağlandı → paylaşım da dayanır
     if (S.film.open && !S.film.loading && S.film.url && S.film.url !== S.histUrl) { S.histUrl = S.film.url; addHistory(S.film.url, S.film.title); }
-    renderFilmBar();
+    // Reklam bloklayıcı hazır olanda bu xəbər səhifə hələ yüklənərkən gələ bilər (sync.js yoxdur) — onda ilk render() çəkəcək
+    if (document.readyState !== 'loading') renderFilmBar();
   });
 }
 

@@ -52,7 +52,7 @@ async function localReport(maxSnapshots) {
     roomState: roomInfo(), // 'room' açarı təmizləyicidə qadağandır (otaq kodu)
     log: base.log,
     camera: { device: labels.camera, settings: DM.last?.media?.camera, initMs: S.camInitMs ?? null },
-    audio: { mic: labels.mic, output: el.stageVideo?.sinkId || 'standart' },
+    audio: { mic: labels.mic, output: el.stageVideo?.sinkId || 'standart', film: Vol.muted ? 'səssiz' : `${Math.round(volLevel() * 100)}%` },
     counters: { ...(base.counters || {}), glLost: DM.glLost, pc: { ...DM.pcCount }, offline: DM.offline },
   };
   return DiagLib.sanitize(rep, { secrets: diagSecrets() });
@@ -236,7 +236,7 @@ async function renderDiag() {
       ...(m.error ? [['Ölçmə xətası', m.error, '', true]] : []), ...(m.screen?.na ? [['Paylaşım statistikası', m.screen, '', true]] : []),
       ['Paylaşım', cap || m.capture ? `${m.capture?.source || '?'} · ${fmt(m.capture?.settings)}` : 'yoxdur'],
       ['Tutma FPS (track) → kodlayıcıya gələn', m.capture ? `${fmt(m.capture.trackFps)} → ${fmt(cap?.capFps ?? cap?.fps)}` : undefined, '', m.capture && m.capture.trackFps < 24],
-      ['Seçilmiş ölçü', m.quality ? `${m.quality.h}p · ${m.quality.fps} fps · pillə ${m.quality.step} · dəyişmə ${m.quality.changes}${m.quality.why ? ` · ${m.quality.why}` : ''}` : undefined, '', m.quality?.step > 0],
+      ['Seçilmiş ölçü', m.quality ? `${m.quality.h}p · ${m.quality.fps} fps · pillə ${m.quality.step} · dəyişmə ${m.quality.changes} · ən çox ${m.quality.maxKbps} kbps${m.quality.why ? ` · ${m.quality.why}` : ''}` : undefined, '', m.quality?.step > 0],
       ['Kodlayıcı', so ? `${so.encoderImplementation ?? 'N/A'} · ${so.codec ?? '?'} · ${so.powerEfficientEncoder === true ? 'aparat' : so.powerEfficientEncoder === false ? 'proqram' : '?'}` : undefined, '', so?.powerEfficientEncoder === false],
       ['Kodlama / göndərilən FPS', so ? `${fmt(so.encFps)} / ${fmt(so.sentFps)}` : undefined, '', so && so.encFps < 24],
       ['Kodlanan ölçü · bitrate', so ? `${wh(so)} · ${fmt(so.kbps)} kbps (hədəf ${so.targetBitrate ? Math.round(so.targetBitrate / 1000) : '—'})` : undefined],

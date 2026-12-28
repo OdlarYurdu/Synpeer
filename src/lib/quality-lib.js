@@ -17,6 +17,32 @@
   ];
   const T = { grace: 5000, badSec: 6, severeSec: 3, firstUpMs: 8000, upMs: 20000, upMaxMs: 300000, trialMs: 20000, futileMs: 300000, futileMaxMs: 1800000 };
 
+  // 1080p-də aparat kodlayıcısı ilə əlavə bitrate: yalnız ölçülmüş bant genişliyi bir müddət xeyli artıq qalanda verilir,
+  // çatmayanda dərhal geri alınır (kamera və səs ayrıca bağlantıdadır, onlara yer qalmalıdır). Hər geri alınmadan sonra növbəti
+  // cəhd iki dəfə gec olur (ən çox 5 dəqiqə): sərhəddə olan internetdə hədd hər 10 saniyədən bir o yan-bu yana getməsin
+  const BOOST = { minH: 1000, kbps: [11000, 14000], up: 1.25, down: 1.1, holdMs: 10000, holdMaxMs: 300000 };
+  function bitrate() {
+    let kbps = 0, key = '', since = null, hold = BOOST.holdMs;
+    return {
+      get kbps() { return kbps; },
+      // Yeni hədd (kbps); dəyişməyibsə null
+      tick(rung, { hw, avail }, now) {
+        const old = kbps, id = `${rung.h}@${rung.fps}`;
+        if (id !== key) { key = id; kbps = rung.kbps; since = null; hold = BOOST.holdMs; } // başqa pillə: onun öz həddindən başlayır
+        const steps = [rung.kbps, ...(hw && rung.h >= BOOST.minH ? BOOST.kbps.filter((k) => k > rung.kbps) : [])];
+        if (!steps.includes(kbps)) kbps = rung.kbps;
+        if (avail > 0) {
+          if (kbps > rung.kbps && avail < kbps * BOOST.down) { kbps = steps.findLast((k) => k === rung.kbps || avail >= k * BOOST.down); since = null; hold = Math.min(BOOST.holdMaxMs, hold * 2); }
+          const next = steps[steps.indexOf(kbps) + 1];
+          if (!next || avail < next * BOOST.up) since = null;
+          else if (since === null) since = now;
+          else if (now - since >= hold) { kbps = next; since = null; }
+        } else since = null; // ölçmə yoxdur: qaldırılmır
+        return kbps === old ? null : kbps;
+      },
+    };
+  }
+
   // Mənbənin sahəsinə uyğun hündürlük (16:9 ekvivalenti): pəncərə paylaşımı istənilən nisbətdə ola bilər
   const eqHeight = (w, h) => (w > 0 && h > 0 ? Math.sqrt((w * h * 9) / 16) : 0);
 
@@ -223,5 +249,5 @@
     };
   }
 
-  return { reindex, fpsWatch, freezeWatch, STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
+  return { BOOST, bitrate, reindex, fpsWatch, freezeWatch, STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
 });

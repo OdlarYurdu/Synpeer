@@ -1,4 +1,4 @@
-// Synpeer — UI vəziyyəti: render(), layout, səs səviyyələri, popover/modallar, düymələr
+// Synpeer — UI vəziyyəti: render(), popover/modallar, düymələr
 'use strict';
 
 // =====================================================================
@@ -36,7 +36,10 @@ function render() {
 
   // Səs: video elementlərindən asılı deyil (yer dəyişmə səsi kəsmir)
   setSrc(el.voiceAudio, S.admitted ? S.remoteCam : null);
-  setSrc(el.filmAudio, S.remoteScreen); // öz paylaşımımın səsi burada çalınmır (təkrar eşidilməsin)
+  // Kino-nu paylaşanda səsi gizli pəncərə yox, bura çalır (main/capture.js onu susdurur): slayder paylaşanda da işləyir.
+  // Öz ekranını/pəncərəsini paylaşanda isə səs onsuz da sistemdən eşidilir — burada çalınmır
+  setSrc(el.filmAudio, S.remoteScreen || (S.filmShare && S.screenStream?.getAudioTracks().length ? S.screenStream : null));
+  applyVolumes();
 
   renderFilmBar();
   renderChatPeer();
@@ -119,21 +122,6 @@ window.WPSignal?.onStatus((st) => {
     + (!st.server && st.relays ? '\nPeerJS serveri cavab vermir — ehtiyat kanal işləyir.' : '');
 });
 
-// ---------- Səs səviyyələri ----------
-function applyVolumes() {
-  const clamp = (x) => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 1);
-  const v = clamp(Number(store.get('wp-vol', '1')));
-  const p = clamp(Number(store.get('wp-voice', '1')));
-  el.volume.value = v;
-  el.voiceVolume.value = p;
-  el.filmAudio.volume = v;
-  el.voiceAudio.volume = p;
-  el.volumeOut.textContent = `${Math.round(v * 100)}%`;
-  el.voiceOut.textContent = `${Math.round(p * 100)}%`;
-}
-el.volume.oninput = () => { store.set('wp-vol', el.volume.value); applyVolumes(); };
-el.voiceVolume.oninput = () => { store.set('wp-voice', el.voiceVolume.value); applyVolumes(); };
-
 // ---------- Popover və modallar ----------
 const POPS = [[el.reactBtn, el.reactTray], [el.volBtn, el.volPop], [el.qualityBtn, el.qualityPop], [el.emojiBtn, el.emojiPop],
   [el.settingsBtn, el.settingsPop], [el.avatarBtn, el.avatarPop]];
@@ -187,7 +175,6 @@ el.stageVideo.ondblclick = (e) => {
 };
 let tileClickTimer = null;
 el.remoteTile.addEventListener('click', (e) => {
-  if (e.target === el.tileGrip) return;
   clearTimeout(tileClickTimer);
   tileClickTimer = setTimeout(() => togglePin(), 230); // iki klikdən ayırmaq üçün
 });
@@ -197,34 +184,6 @@ el.remoteTile.addEventListener('dblclick', (e) => {
   else togglePin();
 });
 
-const TILE_MIN = 160;
-function applyTileWidth(w) {
-  const max = Math.max(TILE_MIN, Math.min(window.innerWidth * 0.62, 1100));
-  const v = Math.round(Math.min(max, Math.max(TILE_MIN, w || 320)));
-  el.cams.style.setProperty('--tile-w', `${v}px`);
-  el.stage.style.setProperty('--tile-w', `${v}px`);
-  return v;
-}
-let tileW = applyTileWidth(Number(store.get('wp-tile-w', '320')));
-window.addEventListener('resize', () => applyTileWidth(tileW));
-el.tileGrip.addEventListener('click', (e) => e.stopPropagation());
-el.tileGrip.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  const x0 = e.clientX, y0 = e.clientY, w0 = el.remoteTile.getBoundingClientRect().width;
-  try { el.tileGrip.setPointerCapture(e.pointerId); } catch {}
-  el.remoteTile.classList.add('resizing');
-  // Künc solda-aşağıdadır: sola və ya aşağı dartmaq böyüdür
-  const move = (ev) => { tileW = applyTileWidth(w0 + Math.max(x0 - ev.clientX, ((ev.clientY - y0) * 16) / 9)); };
-  const up = () => {
-    el.tileGrip.removeEventListener('pointermove', move);
-    el.remoteTile.classList.remove('resizing');
-    store.set('wp-tile-w', String(tileW));
-  };
-  el.tileGrip.addEventListener('pointermove', move);
-  el.tileGrip.addEventListener('pointerup', up, { once: true });
-  el.tileGrip.addEventListener('pointercancel', up, { once: true });
-});
 el.camsToggle.onclick = () => toggleCams();
 el.soundBtn.onclick = () => toggleSound();
 el.roomChip.onclick = () => copyText(inviteText(S.room), el.roomChip);

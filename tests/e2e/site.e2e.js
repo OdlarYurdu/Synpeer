@@ -20,7 +20,7 @@ const Z = (ms) => new Promise((r) => setTimeout(r, ms));
   win.on('pageerror', (e) => { console.log('PAGEERROR', e.message); fail(); });
   await win.setViewportSize?.({ width: 1000, height: 700 }).catch(() => {});
   await win.waitForSelector('#joinBtn');
-  await win.waitForFunction(() => S.hasMicDevice, null, { timeout: 15000 });
+  await win.waitForFunction(() => typeof S !== 'undefined' && S.hasMicDevice, null, { timeout: 15000 });
   await win.fill('#nameInput', 'Test'); await win.fill('#roomInput', 'sayt-' + Math.random().toString(36).slice(2, 8)); await win.click('#joinBtn');
   await win.waitForFunction(() => document.querySelector('#statusText').textContent.includes('gözlənilir'), null, { timeout: 25000 });
 

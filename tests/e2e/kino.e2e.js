@@ -28,7 +28,7 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
   win.on('pageerror', (e) => { console.log('ELECTRON PAGEERROR', e.message); fails++; });
   await win.setViewportSize?.({ width: 1280, height: 800 }).catch(() => {});
   await win.waitForSelector('#joinBtn');
-  await win.waitForFunction(() => S.hasMicDevice, null, { timeout: 10000 });
+  await win.waitForFunction(() => typeof S !== 'undefined' && S.hasMicDevice, null, { timeout: 10000 });
 
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'], proxy: PROXY });
   const V = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
@@ -103,7 +103,7 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
       out = await win.evaluate(async () => { const r = await S.screenOut.peerConnection.getStats(); let o, c; r.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') o = x; if (x.type === 'candidate-pair' && x.nominated) c = x; }); return o && { w: o.frameWidth, h: o.frameHeight, fps: o.framesPerSecond, lim: o.qualityLimitationReason, durs: o.qualityLimitationDurations, enc: o.encoderImplementation, codec: r.get(o.codecId)?.mimeType, dp: S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video')?.getParameters().degradationPreference, bwe: c && Math.round((c.availableOutgoingBitrate || 0) / 1000) }; });
       console.log(`INFO ${sec} san sonra:`, st, JSON.stringify(out));
     }
-    ok(await win.evaluate(() => Q.pc === S.screenOut.peerConnection && S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video').getParameters().encodings[0].maxBitrate === Q.ctl.rung.kbps * 1000), 'Keyfiyyət tənzimləyicisi işləyir: ' + JSON.stringify(await win.evaluate(() => DM.last.media.quality)));
+    ok(await win.evaluate(() => Q.pc === S.screenOut.peerConnection && S.screenOut.peerConnection.getSenders().find((x) => x.track?.kind === 'video').getParameters().encodings[0].maxBitrate === Q.rate.kbps * 1000 && Q.rate.kbps >= Q.ctl.rung.kbps), 'Keyfiyyət tənzimləyicisi işləyir: ' + JSON.stringify(await win.evaluate(() => DM.last.media.quality)));
     await win.waitForFunction(() => Q.rx && Date.now() - Q.rxAt < 5000, null, { timeout: 8000 });
     ok(true, 'Partnyor aldığı/açdığı fps-i bildirir: ' + JSON.stringify(await win.evaluate(() => Q.rx)));
     ok(out && out.h >= 720, `Film keyfiyyəti tez qalxır: ${st} (≤15 san)`);
@@ -117,6 +117,35 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     ok(peak > 2, `Partnyor filmin səsini alır (pik ${peak}) — sistem səsi yox, yalnız sayt`);
   });
 
+  // Səs: hərə yalnız özündə dəyişir. Kartdan çıxan səs burada ölçülmür — gücləndiricidən keçən siqnal ölçülür
+  await t('film səsi', async () => {
+    const level = (page) => page.evaluate(async () => {
+      const an = AC.createAnalyser(), buf = new Float32Array(2048);
+      Vol.nodes[Vol.loud ? 3 : 1].connect(an);
+      let m = 0;
+      for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 60)); an.getFloatTimeDomainData(buf); for (const x of buf) m = Math.max(m, Math.abs(x)); }
+      return { m, el: el.filmAudio.volume };
+    });
+    ok(await win.evaluate(() => el.filmAudio.srcObject === S.screenStream && !document.querySelector('#mbVolBox').classList.contains('hidden')), 'Paylaşan film səsini tətbiqdən eşidir, slayderi var');
+    const one = await level(win);
+    await win.evaluate(() => { el.mbVol.value = '0.5'; el.mbVol.dispatchEvent(new Event('input')); });
+    const half = await level(win);
+    await win.evaluate(() => setFilmVol(2));
+    const two = await level(win);
+    ok(one.m > 0.1 && Math.abs(half.m / one.m - 0.5) < 0.05 && Math.abs(two.m / one.m - 2) < 0.15 && one.el === 0, `Paylaşan: 50% / 100% / 200% = ${[half, one, two].map((x) => x.m.toFixed(2)).join(' / ')}`);
+    await win.evaluate(() => setFilmVol(1));
+    ok(await V.evaluate(() => el.filmAudio.volume === 1 && !el.filmAudio.muted && !Vol.stream), 'Partnyorun səsi dəyişmir');
+    await V.evaluate(() => setFilmVol(2));
+    const v2 = await level(V);
+    ok(v2.m > one.m * 1.6 && v2.el === 0, `İzləyən 200%: ${v2.m.toFixed(2)}`);
+    await V.evaluate(() => setFilmVol(0.95));
+    await V.keyboard.press('ArrowUp');
+    ok(await V.evaluate(() => el.filmAudio.volume === 1 && !Vol.stream && document.querySelector('#osd').textContent === '🔊 100%'), 'İzləyən: ↑ səsi artırır, ≤100% adi yolla çalınır');
+    await V.evaluate(() => toggleFilmMute());
+    ok(await V.evaluate(() => el.filmAudio.volume === 0 && document.querySelector('#mbMute use').getAttribute('href') === '#i-volume-x'), 'Səssiz düyməsi');
+    await V.keyboard.press('ArrowUp');
+    ok(await V.evaluate(() => el.filmAudio.volume === 1), '↑ səsi əvvəlki səviyyəyə qaytarır');
+  });
   await t('reklam', async () => {
     await win.waitForFunction(() => S.film.adblock && S.film.adblock.ready, null, { timeout: 60000 });
     // IP ünvanında kosmetik filtrlər tətbiq olunmur (real saytlar domendir) — test domeni

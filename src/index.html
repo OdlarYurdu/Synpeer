@@ -35,6 +35,8 @@
       <symbol id="i-leave" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
       <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
       <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></symbol>
+      <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
+      <symbol id="i-dock" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
       <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
       <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
@@ -206,6 +208,10 @@
           <span id="mbTime" class="mb-time">0:00</span>
           <div class="mb-track"><input id="mbSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Filmin vaxtı" /><i id="mbFill"></i></div>
           <span id="mbDur" class="mb-time">0:00</span>
+          <div id="mbVolBox" class="mb-vol hidden">
+            <button id="mbMute" class="mb-btn" type="button" aria-pressed="false" title="Filmin səsini söndür / yandır (yalnız səndə)" aria-label="Filmin səsini söndür və ya yandır"><svg class="i"><use href="#i-volume"/></svg></button>
+            <input id="mbVol" type="range" min="0" max="2" step="0.05" value="1" aria-label="Filmin səsi" />
+          </div>
           <button id="mbCount" class="mb-chip" type="button" title="Hər ikinizdə 3-2-1, sonra film başlayır"><svg class="i"><use href="#i-timer"/></svg>3·2·1</button>
         </div>
         <div id="osd" class="osd hidden" aria-live="polite"></div>
@@ -282,15 +288,18 @@
 
       <!-- Kameralar -->
       <div id="cams" class="cams">
-        <div class="tile hidden" id="remoteTile" title="Klik: böyük ekranla yer dəyiş (P)">
+        <div class="tile hidden" id="remoteTile" title="Dartıb istədiyin yerə qoy · Klik: böyük ekranla yer dəyiş (P)">
           <video id="remoteCam" autoplay playsinline muted></video>
           <span class="tile-swap" aria-hidden="true"><svg class="i"><use href="#i-swap"/></svg></span>
           <span class="resize-grip" id="tileGrip" title="Dartıb ölçünü dəyiş" aria-hidden="true"></span>
+          <button class="tile-home" type="button" title="Əvvəlki yerinə qaytar" aria-label="Partnyorun kamerasını əvvəlki yerinə qaytar"><svg class="i"><use href="#i-dock"/></svg></button>
           <div class="avatar" id="remoteAvatar">?</div>
           <span class="tile-label"><svg class="i mic-ind hidden" id="remoteMicOff"><use href="#i-mic-off"/></svg><span id="remoteLabel">Partner</span></span>
         </div>
-        <div class="tile" id="localTile">
+        <div class="tile" id="localTile" title="Dartıb istədiyin yerə qoy">
           <video id="localCam" autoplay playsinline muted></video>
+          <span class="resize-grip" title="Dartıb ölçünü dəyiş" aria-hidden="true"></span>
+          <button class="tile-home" type="button" title="Əvvəlki yerinə qaytar" aria-label="Öz kameranı əvvəlki yerinə qaytar"><svg class="i"><use href="#i-dock"/></svg></button>
           <div class="avatar" id="localAvatar">?</div>
           <span class="tile-label"><svg class="i mic-ind hidden" id="localMicOff"><use href="#i-mic-off"/></svg><span>Sən</span></span>
         </div>
@@ -323,7 +332,7 @@
               <svg class="i"><use href="#i-volume"/></svg>
             </button>
             <div id="volPop" class="popover up hidden" role="dialog" aria-label="Səs səviyyəsi">
-              <label class="slider"><span>Film</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1" /><output id="volumeOut">100%</output></label>
+              <label id="filmVolRow" class="slider"><span>Film</span><input id="volume" type="range" min="0" max="2" step="0.05" value="1" /><output id="volumeOut">100%</output></label>
               <label class="slider"><span>Partner</span><input id="voiceVolume" type="range" min="0" max="1" step="0.05" value="1" /><output id="voiceOut">100%</output></label>
             </div>
           </div>
@@ -449,6 +458,7 @@
         <dt><kbd>P</kbd></dt><dd>Kamera ↔ film yer dəyiş</dd>
         <dt><kbd>Space</kbd></dt><dd>Filmi oynat / dayandır (hər ikiniz)</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>10 san geri / irəli</dd>
+        <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Filmin səsi (yalnız səndə)</dd>
         <dt><kbd>K</kbd></dt><dd>Kameraları gizlət</dd>
         <dt><kbd>N</kbd></dt><dd>Səs bildirişləri</dd>
         <dt><kbd>?</kbd></dt><dd>Bu siyahı</dd>
@@ -508,6 +518,7 @@
   <script src="lib/diag-lib.js"></script>
   <script src="lib/quality-lib.js"></script>
   <script src="lib/sync-lib.js"></script>
+  <script src="lib/cams-lib.js"></script>
   <script src="js/core.js"></script>
   <script src="js/look.js"></script>
   <script src="js/local-media.js"></script>
@@ -518,6 +529,7 @@
   <script src="js/quality.js"></script>
   <script src="js/share.js"></script>
   <script src="js/kino.js"></script>
+  <script src="js/cams.js"></script>
   <script src="js/player.js"></script>
   <script src="js/sync.js"></script>
   <script src="js/devices.js"></script>
@@ -525,6 +537,7 @@
   <script src="js/diag-media.js"></script>
   <script src="js/reactions.js"></script>
   <script src="js/chat.js"></script>
+  <script src="js/volume.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/controls.js"></script>
   <script src="js/system.js"></script>

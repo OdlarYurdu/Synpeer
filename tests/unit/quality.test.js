@@ -48,6 +48,49 @@ test('hər şey yaxşıdırsa 10 dəqiqədə heç nə dəyişmir', () => {
   assert.strictEqual(c.index, 0);
 });
 
+// ---------- 1080p-nin əlavə bitrate-i ----------
+function rate(rung, hw = true) {
+  const b = Ql.bitrate(), log = [];
+  let t = 0;
+  return { log, b, run(avail, secs, r = rung) { for (let i = 0; i < secs; i++) { t += 1000; const k = b.tick(r, { hw, avail }, t); if (k !== null) log.push([t / 1000, k]); } return b.kbps; } };
+}
+test('bitrate: 8-dən başlayır, internetdə bir müddət bol yer olanda 11, sonra 14 Mbit/s', () => {
+  const top = Ql.ladder(1920, 1080)[0], x = rate(top);
+  assert.strictEqual(x.run(20000, 1), 8000);
+  assert.strictEqual(x.run(20000, 60), 14000);
+  assert.deepStrictEqual(x.log.map((l) => l[1]), [8000, 11000, 14000]);
+  assert.ok(x.log[1][0] >= 10 && x.log[2][0] - x.log[1][0] >= 10, JSON.stringify(x.log));
+  assert.strictEqual(x.run(12500, 1), 11000); // 14-ə çatmır → dərhal aşağı
+  assert.strictEqual(x.run(3000, 1), 8000);
+});
+test('bitrate: yer azdırsa, qısa müddətlidirsə və ya ölçülməyibsə, qaldırılmır', () => {
+  const top = Ql.ladder(1920, 1080)[0];
+  assert.strictEqual(rate(top).run(13000, 600), 8000);
+  assert.strictEqual(rate(top).run(undefined, 600), 8000);
+  const x = rate(top);
+  for (let i = 0; i < 30; i++) { x.run(20000, 8); x.run(9000, 1); }
+  assert.strictEqual(x.b.kbps, 8000);
+  assert.strictEqual(rate(top).run(16000, 600), 11000); // 14 üçün ehtiyat yoxdur
+});
+test('bitrate: proqram kodlayıcısında və kiçik ölçüdə hədd dəyişmir; pillə dəyişəndə öz həddinə qayıdır', () => {
+  const l = Ql.ladder(1920, 1080), l60 = Ql.ladder(1920, 1080, 60);
+  assert.strictEqual(rate(l[0], false).run(50000, 600), 8000);
+  for (const r of l.slice(1)) assert.strictEqual(rate(r).run(50000, 600), r.kbps);
+  assert.strictEqual(rate(Ql.ladder(1802, 1080)[0]).run(50000, 60), 14000); // tam ekran olmayan Kino
+  assert.strictEqual(rate(l60[0]).run(50000, 60), 14000);
+  const x = rate(l[0]);
+  x.run(50000, 60);
+  assert.strictEqual(x.run(50000, 1, l[1]), 6000);
+  assert.strictEqual(x.run(50000, 1, l[0]), 8000);
+});
+
+test('bitrate: sərhəddə olan internetdə hədd getdikcə seyrək dəyişir', () => {
+  const top = Ql.ladder(1920, 1080)[0], x = rate(top);
+  // 8-də 14 Mbit/s görünür, 11 həqiqətən istifadə olunanda isə 11.9
+  for (let i = 0; i < 1800; i++) x.run(x.b.kbps > 8000 ? 11900 : 14000, 1);
+  assert.ok(x.log.filter((l) => l[1] === 11000).length <= 10, JSON.stringify(x.log));
+});
+
 // Kompüter modeli: saniyədə ən çox `mpx` meqapiksel kodlayır; fixed — ölçüdən asılı olmayan fps həddi
 const machine = (mpx, fixed = Infinity) => (r) => {
   const px = (r.h * r.h * 16) / 9 / 1e6, sent = Math.min(r.fps, 30, mpx / px, fixed);

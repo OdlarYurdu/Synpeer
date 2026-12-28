@@ -24,8 +24,9 @@ function canIdle() {
 }
 ['mousemove', 'mousedown', 'wheel', 'touchstart', 'keydown'].forEach((ev) =>
   document.addEventListener(ev, wake, { passive: true }));
-for (const node of [el.dock, document.querySelector('.topbar'), el.cams]) {
-  node.addEventListener('mouseenter', () => { hoverChrome = true; wake(); });
+for (const node of [el.dock, document.querySelector('.topbar'), el.remoteTile, el.localTile]) {
+  // Filmin üstünə qoyulmuş kamera idarə paneli deyil: siçan onun üstündə dayananda düymələr gizlənir
+  node.addEventListener('mouseenter', () => { hoverChrome = !node.classList.contains('free'); wake(); });
   node.addEventListener('mouseleave', () => { hoverChrome = false; wake(); });
 }
 
@@ -61,6 +62,11 @@ document.addEventListener('keydown', (e) => {
     if (t?.tagName === 'BUTTON' && e.code === 'Space') t.blur(); // fokusdakı düymə ikinci dəfə basılmasın
     if (e.code === 'Space') mediaCmd('toggle');
     else mediaCmd('seek', e.code === 'ArrowLeft' ? -10 : 10);
+    e.preventDefault();
+    return;
+  }
+  // ↑ ↓: filmin səsi (yalnız bu kompüterdə). Başqa slayder fokusdadırsa, düymə onundur
+  if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && !e.shiftKey && t !== el.voiceVolume && volStep(e.code === 'ArrowUp' ? 0.05 : -0.05)) {
     e.preventDefault();
     return;
   }
