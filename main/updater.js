@@ -11,10 +11,18 @@ const CHECK_EVERY_MS = 4 * 3600 * 1000;
 let updater = null;
 let notify = () => {};
 let state = { phase: 'idle' }; // idle | checking | downloading | ready | none | error | off
+let installing = null; // install() çağırılıbsa: { version }
 
 function set(next) {
   state = { ...next };
   notify(state);
+}
+
+// Quraşdırma alınmasa versiya və mərhələ qalır ki, pəncərə bunu deyə bilsin
+function fail(e) {
+  const message = String(e?.message || e).slice(0, 200);
+  set(installing ? { phase: 'error', stage: 'install', version: installing.version, message } : { phase: 'error', message });
+  installing = null;
 }
 
 function init(onState) {
@@ -42,7 +50,7 @@ function init(onState) {
   updater.on('update-not-available', () => set({ phase: 'none' }));
   updater.on('download-progress', (p) => set({ phase: 'downloading', version: state.version, percent: Math.round(p?.percent || 0) }));
   updater.on('update-downloaded', (i) => set({ phase: 'ready', version: i?.version }));
-  updater.on('error', (e) => set({ phase: 'error', message: String(e?.message || e).slice(0, 200) }));
+  updater.on('error', fail);
   setTimeout(check, 8000); // açılışı yavaşlatmasın
   setInterval(check, CHECK_EVERY_MS);
 }
@@ -57,7 +65,15 @@ function check() {
 function install() {
   if (!updater || state.phase !== 'ready') return false;
   diag.log('M', 'updater: quraşdırılır', state.version);
-  setImmediate(() => updater.quitAndInstall(true, true)); // səssiz quraşdır, sonra tətbiqi yenidən aç
+  installing = { version: state.version };
+  setImmediate(() => {
+    try {
+      updater.quitAndInstall(true, true); // səssiz quraşdır, sonra tətbiqi yenidən aç
+    } catch (e) {
+      diag.log('M', 'updater: quraşdırılmadı', e);
+      fail(e);
+    }
+  });
   return true;
 }
 

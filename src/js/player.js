@@ -29,9 +29,9 @@ function mediaNow() {
 }
 function mediaVisible() {
   if (syncOn()) return !!M.st;
-  if (!M.st || !S.admitted) return false;
-  if (mediaLocal()) return filmCtl() || (!S.pinCam && S.film.open);
-  return mediaRemote() && !S.pinCam;
+  if (!M.st) return false;
+  if (mediaLocal()) return filmCtl() || (!S.pinCam && S.film.open); // partnyor hələ gəlməyibsə də, öz filmimi idarə edirəm
+  return S.admitted && mediaRemote() && !S.pinCam;
 }
 // Film rejimində aşağı zolaq: pleyer paneli düymələrlə bir sıraya sığırsa — bir sıra, yoxsa iki sıra
 function layoutBars() {
@@ -61,7 +61,7 @@ function renderMedia() {
   const paused = M.st.paused;
   setIcon(el.mbPlay, paused ? 'play' : 'pause');
   el.mbPlay.classList.toggle('paused', paused);
-  el.mbCount.classList.toggle('hidden', !paused || !!M.cd || (syncOn() && Y.T?.play));
+  el.mbCount.classList.toggle('hidden', !paused || !!M.cd || (syncOn() ? Y.T?.play || !peerIn() : !S.admitted));
   const d = M.st.d;
   const t = mediaNow();
   el.mbTime.textContent = fmtTime(t);
@@ -117,6 +117,16 @@ function osd(label, who) {
   osd.t = setTimeout(() => el.osd.classList.add('hidden'), 1100);
 }
 
+// Chromium-un şəbəkə xətası kodu → anlaşılan səbəb
+function loadError(code) {
+  if (code === -106 || code === -21) return 'internet yoxdur.';
+  if (code === -105 || code === -137) return 'belə ünvan tapılmadı — düz yazıldığına bax.';
+  if (code === -118 || code === -7) return 'sayt cavab vermir.';
+  if (code <= -200 && code > -300) return 'saytın təhlükəsizlik sertifikatı yararsızdır.';
+  if (code === -20 || code === -27) return 'reklam bloklayıcı buraxmadı (🛡️ ilə söndürüb yoxla).';
+  return `bağlantı alınmadı (${code}).`;
+}
+
 el.mbPlay.onclick = () => mediaCmd('toggle');
 el.mbBack.onclick = () => mediaCmd('seek', -10);
 el.mbFwd.onclick = () => mediaCmd('seek', 10);
@@ -133,7 +143,7 @@ el.mbSeek.addEventListener('change', () => {
 });
 // Dəyər dəyişmədən buraxılsa 'change' gəlmir — xətt donub qalmasın ('change' varsa, o əvvəl işləyir)
 for (const ev of ['pointerup', 'pointercancel', 'blur']) el.mbSeek.addEventListener(ev, () => setTimeout(() => { M.seeking = false; }, 0));
-el.mbCount.onclick = () => { send({ type: 'cd' }); startCountdown(); };
+el.mbCount.onclick = () => { if (syncOn() ? peerIn() : S.admitted) send({ type: 'cd' }); startCountdown(); };
 if (hasFilm) {
   window.desktop.film.onMedia((st) => {
     if (document.readyState === 'loading') return; // sync.js hələ yüklənməyib; vəziyyət saniyədə bir təzələnir
@@ -150,12 +160,16 @@ if (hasFilm) {
     const manual = h?.reason === 'manual';
     const text = phase === 'reload' ? (manual ? `🔄 Səhifə yenilənir — film${at} davam edəcək…` : `🔄 Video ilişdi — səhifə avtomatik yenilənir${at}…`)
       : phase === 'ok' ? (manual ? `▶ Film davam edir${at}` : `✅ Video bərpa olundu${at}`)
-      : phase === 'fail' ? '⚠️ Video yenə də ilişir. Kino-da 🔄 düyməsi ilə səhifəni yeniləyin və ya başqa video seçin.'
+      : phase === 'fail' ? (manual ? '⚠️ Səhifə yeniləndi, amma video başlamadı — saytda ▶ bas.' : '⚠️ Video yenə də ilişir. Kino-da 🔄 düyməsi ilə səhifəni yeniləyin və ya başqa video seçin.')
+      : phase === 'load-fail' ? `⚠️ Sayt açılmadı${h.host ? ` (${String(h.host).slice(0, 80)})` : ''}: ${loadError(Number(h.code))}`
+      : phase === 'crash' ? '🔄 Saytın səhifəsi çökdü — yenidən açılır…'
+      : phase === 'crash-stop' ? '⚠️ Saytın səhifəsi dalbadal çökür. 🔄 ilə yenidən yoxla və ya başqa sayt aç.'
       : '';
     if (!text) return;
-    sys(text, phase === 'fail' ? 'warn' : '');
-    if (phase !== 'ok') osd(phase === 'reload' ? (manual ? '🔄 Yenilənir…' : '🔄 Bərpa olunur…') : '⚠️ Video ilişir');
-    if (S.admitted && !manual) send({ type: 'heal', p: phase, t: Number(h?.t) || 0 });
+    const bad = ['fail', 'load-fail', 'crash-stop'].includes(phase);
+    sys(text, bad ? 'warn' : '');
+    if (phase !== 'ok') osd(phase === 'load-fail' ? '⚠️ Sayt açılmadı' : bad ? '⚠️ Video ilişir' : manual ? '🔄 Yenilənir…' : '🔄 Bərpa olunur…');
+    if (S.admitted && !manual && ['reload', 'ok', 'fail'].includes(phase)) send({ type: 'heal', p: phase, t: Number(h?.t) || 0 });
   });
 }
 

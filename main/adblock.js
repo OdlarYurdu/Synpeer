@@ -122,10 +122,24 @@ async function loadCached() {
 async function refresh() {
   const engine = await ElectronBlocker.fromLists(fetchText, adsAndTrackingLists, { loadCosmeticFilters: true, loadNetworkFilters: true, loadPreprocessors: true });
   engine.updateEnv(ENV);
-  const tmp = `${cacheFile()}.tmp`;
-  await fs.writeFile(tmp, engine.serialize());
-  await fs.rename(tmp, cacheFile());
+  try { // keşə yazılmasa da yüklənmiş mühərrik işləsin
+    const tmp = `${cacheFile()}.tmp`;
+    await fs.writeFile(tmp, engine.serialize());
+    await fs.rename(tmp, cacheFile());
+  } catch (e) { console.warn('adblock: keş yazılmadı', e?.message || e); }
   return engine;
+}
+
+// Alınmasa (məs. ilk açılış offline) alınana qədər təkrar cəhd; növbəti cəhd yalnız əvvəlki bitəndən sonra qurulur
+const RETRY_MS = [30e3, 60e3, 2 * 60e3, 5 * 60e3, 10 * 60e3];
+let failures = 0;
+async function update() {
+  try {
+    activate(await refresh());
+  } catch (e) {
+    console.warn('adblock: filtr siyahıları yüklənmədi', e?.message || e);
+    setTimeout(update, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]).unref?.();
+  }
 }
 
 async function init(session, changed) {
@@ -135,12 +149,8 @@ async function init(session, changed) {
   const cached = await loadCached();
   if (cached) activate(cached.engine);
   if (!cached || !cached.fresh) {
-    try {
-      activate(await refresh());
-    } catch (e) {
-      console.warn('adblock: filtr siyahıları yüklənmədi', e?.message || e);
-      if (!cached) readyResolve(); // offline: bloklayıcısız davam
-    }
+    await update();
+    readyResolve(); // offline: hələlik bloklayıcısız davam
   }
 }
 

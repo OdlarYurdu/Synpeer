@@ -10,7 +10,7 @@ let msgSeq = 0;
 function sendChat(text) {
   text = text.trim().slice(0, 2000);
   if (!text) return false;
-  if (!S.conn?.open || !S.admitted) { sys('Partner hələ qoşulmayıb.', 'warn'); return false; }
+  if (!S.conn?.open || !S.admitted) { sys('Partnyor hələ qoşulmayıb.', 'warn'); return false; }
   const id = `${randomHex(3)}${(++msgSeq).toString(36)}`;
   send({ type: 'chat', text, id });
   const li = addMsg(S.name, text, true);
@@ -32,6 +32,7 @@ function onChat(text, id) {
     S.unread++;
     el.unread.textContent = S.unread > 9 ? '9+' : String(S.unread);
     el.unread.classList.remove('hidden');
+    el.chatBtn.setAttribute('aria-label', `Çat, ${S.unread} oxunmamış mesaj`);
     showToast(S.peerName, text);
   }
   if (!open || document.hidden) Sound.play('msg');
@@ -137,8 +138,9 @@ function addMsg(who, text, me) {
   appendMsg(li);
   return li;
 }
-function sys(text, kind) {
-  diag('çat-sys:', text);
+// log: jurnala mətnin əvəzinə yazılan (mətndə səhifə adı kimi şəxsi məlumat varsa)
+function sys(text, kind, log = text) {
+  diag('çat-sys:', log);
   appendMsg(Object.assign(document.createElement('li'), { className: `sys ${kind || ''}`, textContent: text }));
 }
 function appendMsg(li) {
@@ -169,6 +171,7 @@ function toggleChat(force) {
   if (open) {
     S.unread = 0;
     el.unread.classList.add('hidden');
+    el.chatBtn.setAttribute('aria-label', 'Çat');
     el.toasts.replaceChildren();
     closeQuickChat();
     flushRead();

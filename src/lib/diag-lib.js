@@ -74,6 +74,18 @@
     if (!opts.versionKey) out = out.replace(RE.ipv4, '[ip]');
     return out;
   }
+  // Kamera/mikrofonun adı: şəxsi cihazlarda sahibinin adı olur ("Ayanın AirPods-u", "Ayan's iPhone Camera") — yalnız məhsulun
+  // adı qalır; tanınmayan Bluetooth cihazının adı ümumiyyətlə yazılmır. Marka tanınırsa, yalnız marka qalır
+  const PRODUCT = /AirPods(?: Pro| Max)?|(?:Galaxy |Pixel |Redmi |Mi )?Buds(?: ?(?:Pro|Live|FE|\d\+?))*|iPhone|iPad|MacBook|Galaxy|Pixel|Redmi/i;
+  function deviceName(label) {
+    const s = String(label || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const own = PRODUCT.exec(s);
+    if (own) return own[0].trim();
+    const brand = /\b(?:realtek|usb|logitech|jabra|sony|jbl|bose|hyperx|razer|steelseries|asus|nvidia|intel|amd|high definition)/i.exec(s);
+    if (/[’'`]s\b/.test(s)) return brand ? `${brand[0]} (Bluetooth)` : 'Bluetooth cihazı';
+    if (/hands-?free|bluetooth|(?:headset|headphones|qulaqlıq) \(/i.test(s) && !brand) return 'Bluetooth cihazı';
+    return scrubString(s) || null;
+  }
   function sanitize(value, opts = {}, key = '', depth = 0) {
     if (depth > 40) return null;
     // Kənar hesabat üçün hədd: çox sayda sahə pəncərəni dondurmasın
@@ -603,5 +615,5 @@
   }
   const chunk = (s, size) => { const out = []; for (let i = 0; i < s.length; i += size) out.push(s.slice(i, i + size)); return out; };
 
-  return { NA, isNA, num, round, sanitize, scrubString, hideNames, extractStats, rates, summarize, clockOffset, mergeTimeline, toText, verdict, fpsTable, testLine, dist, anomalies, gzipB64, gunzipB64, chunk, SCHEMA: 1 };
+  return { NA, isNA, num, round, sanitize, scrubString, hideNames, deviceName, extractStats, rates, summarize, clockOffset, mergeTimeline, toText, verdict, fpsTable, testLine, dist, anomalies, gzipB64, gunzipB64, chunk, SCHEMA: 1 };
 });

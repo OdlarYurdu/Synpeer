@@ -76,6 +76,8 @@ const Z = (ms) => new Promise((r) => setTimeout(r, ms));
     ok(await view('window.fs') === 'rədd', 'Sayt özü tam ekrana keçmir');
     await Z(900); await click();
     ok(await until(() => win.evaluate(() => !document.fullscreenElement)), 'İkinci klik tam ekrandan çıxarır');
+    const under = await win.evaluate(() => { const r = el.stage.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.tagName; });
+    ok(under === 'WEBVIEW', `Siçan kliki saytın özünə düşür, üstünü heç nə örtmür (${under})`);
     await win.evaluate(() => document.querySelector('webview').focus());
     ok(await until(() => win.isVisible('#filmHint')), 'Klaviatura filmdədir → işarə görünür');
     await win.screenshot({ path: `${OUT}/site-hint.png` });

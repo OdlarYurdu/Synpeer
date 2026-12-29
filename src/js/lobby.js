@@ -21,12 +21,13 @@ async function startPreview() {
     else swapLocalTrack(t.kind, t);
   }
   S.hasMicDevice = !!realTrack('audio');
+  S.camFailed = S.camOn && !realTrack('video');
   if (!realTrack('video')) S.camOn = false;
   applyMicEnabled();
   if (S.inRoom && !S.hasMicDevice) noMicNote();
   mediaChanged();
 }
-const noMicNote = () => sys('Mikrofon tapılmadı — yalnız eşidə bilərsən.', 'warn');
+const noMicNote = () => sys(`${deviceError('audio')}. Hələlik yalnız eşidə bilərsən.`, 'warn');
 
 function renderPreview() {
   const v = realTrack('video');
@@ -34,7 +35,7 @@ function renderPreview() {
   el.previewEmpty.classList.toggle('hidden', !!v && S.camOn);
   paintMine();
   el.previewMsg.textContent = !navigator.mediaDevices?.getUserMedia ? 'Kamera dəstəklənmir'
-    : S.camOn ? 'Kamera tapılmadı' : 'Kamera sönülüdür';
+    : S.camOn && previewPending ? 'Kamera açılır…' : S.camOn || S.camFailed ? deviceError('video') : 'Kamera sönülüdür';
   el.pvCam.setAttribute('aria-pressed', String(S.camOn));
   setIcon(el.pvCam, S.camOn ? 'cam' : 'cam-off');
   el.pvMic.setAttribute('aria-pressed', String(micLive()));

@@ -10,6 +10,11 @@ function backoff() {
   return d + Math.random() * 500;
 }
 
+// Bu açılışdakı bütün bağlantıların bir sertifikatı: partnyor zəngin çatdakı adamdan gəldiyini barmaq izindən bilir
+let dtlsCert = null; // null — hələ hazır deyil, false — alınmadı
+const certReady = Promise.resolve(window.RTCPeerConnection?.generateCertificate?.({ name: 'ECDSA', namedCurve: 'P-256', expires: 300 * 864e5 }))
+  .then((c) => { dtlsCert = c || false; }).catch((e) => { dtlsCert = false; console.warn('sertifikat', e); });
+
 function newPeer(id) {
   // signal.js: PeerJS serveri + ehtiyat Nostr relay-ləri birlikdə (biri çöksə, digəri işləyir)
   const opts = { debug: 0, ...(window.WPSignal ? window.WPSignal.peerOptions() : {}) };
@@ -18,6 +23,8 @@ function newPeer(id) {
   const createdAt = Date.now();
   const p = new Peer(id || `${ID_PREFIX}${S.room}-g${Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, '') || 'x'}`, opts);
   p._opened = false;
+  p._oneCert = !!dtlsCert;
+  if (dtlsCert) p.options.config = { ...p.options.config, certificates: [dtlsCert] };
   // Zəif Wi-Fi / IPv6 problemində WebSocket nə açılır, nə xəta verir — "ilişib qalmasın"
   p._openTimer = setTimeout(() => {
     if (p !== S.peer || p._opened || p.destroyed || S.leaving) return;
@@ -49,6 +56,7 @@ function newPeer(id) {
 
 function startPeer() {
   if (S.leaving || S.conn?.open) return;
+  if (dtlsCert === null) { certReady.then(startPeer); return; }
   clearTimeout(S.retryTimer);
   clearTimeout(S.reconnectTimer);
   teardownPeer();
@@ -61,8 +69,9 @@ function startPeer() {
     if (p !== S.peer) return;
     p._opened = true;
     S.retryN = 0;
+    S.fullTries = 0; // otaq indi mənimdir: "Otaq doludur" yazısı kodu gizlətməsin
     S.role = 'host';
-    if (!S.conn) setStatus('Partner gözlənilir', 'warn');
+    if (!S.conn) setStatus('Partnyor gözlənilir', 'warn');
     render();
   });
   p.on('connection', (c) => p === S.peer && onIncomingConn(c));
@@ -142,7 +151,7 @@ function showRetryCountdown() {
   const waiting = S.retryAt && left >= 2 && !S.conn?.open;
   el.statusText.textContent = waiting ? `${S.statusBase} · ${left} san` : S.statusBase;
   el.status.classList.toggle('retry', !!waiting);
-  el.status.title = waiting ? 'İndi yenidən yoxla' : '';
+  el.status.title = waiting ? 'İndi yenidən yoxla' : S.sigTitle;
 }
 setInterval(() => { if (S.retryAt) showRetryCountdown(); }, 1000);
 

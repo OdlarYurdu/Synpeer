@@ -40,7 +40,7 @@ function setupConn(conn) {
     dEvent('conn-open', { role: S.role, ms: Date.now() - S.connStartedAt });
     startHeartbeat(conn);
     if (S.role === 'guest') {
-      send({ type: 'hello', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token: getToken() });
+      sendHello(conn);
       setStatus('Otaq sahibinin təsdiqi gözlənilir…', 'warn');
     } else {
       setStatus('Biri qoşulur…', 'warn');
@@ -57,6 +57,17 @@ function setupConn(conn) {
   });
   conn.on('close', () => onConnClosed(conn));
   conn.on('error', (e) => console.warn('conn error:', e));
+}
+
+const oneCert = () => !!S.peer?._oneCert;
+const myPrint = (conn) => TrustLib.print(conn.peerConnection?.localDescription?.sdp);
+const peerPrint = (conn) => TrustLib.print(conn.peerConnection?.remoteDescription?.sdp);
+async function sendHello(conn) {
+  const token = getToken(), safe = tokenSafe();
+  const proof = token ? await TrustLib.proof(token, 'guest', myPrint(conn), peerPrint(conn)).catch(() => '') : '';
+  if (S.conn !== conn) return;
+  // Açarın özü yalnız köhnə Synpeer-lə alınmış otaqda gedir (o, sübutu tanımır)
+  send({ type: 'hello', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token: safe ? null : token, proof, fp: oneCert() });
 }
 
 // Ölü bağlantını tez aşkarla (Wi-Fi düşdü, proqram çökdü): 15 san səs yoxdursa bağla
@@ -86,7 +97,7 @@ function onConnClosed(conn) {
     setStatus('Bağlantı kəsildi, yenidən qoşulur…', 'warn');
     scheduleRetry(800 + Math.random() * 1500);
   } else {
-    setStatus('Partner gözlənilir', 'warn');
+    setStatus('Partnyor gözlənilir', 'warn');
   }
 }
 
@@ -103,6 +114,9 @@ function closeConn() {
   S.remoteVideoOn = false;
   S.remoteMicOn = true;
   S.admitted = S.helloSeen = false;
+  S.pinCam = S.peerPinned = false; // yoxsa öz filmim boş kamera səhnəsinin arxasında qalardı
+  S.peerFp = S.hostProof = '';
+  screenFails = 0;
   if (S.pendingAdmit) { S.pendingAdmit = false; hideModal(el.admit); }
   Meters.setRemote(null);
   if (c) c.close();
@@ -130,8 +144,10 @@ function onData(d) {
       S.peerAv = cleanAv(d.av);
       S.remoteVideoOn = !!d.video;
       S.remoteMicOn = d.mic !== false;
+      S.peerFp = d.fp === true ? peerPrint(S.conn) || 'yoxdur' : '';
       updatePeerLabels();
-      if (typeof d.token === 'string' && d.token && d.token === getToken()) admit();
+      if (typeof d.proof === 'string' && d.proof) checkProof(S.conn, d.proof);
+      else if (!tokenSafe() && TrustLib.same(d.token, getToken())) admit();
       else askAdmit();
       return;
 
@@ -144,10 +160,14 @@ function onData(d) {
       S.peerAv = cleanAv(d.av);
       S.remoteVideoOn = !!d.video;
       S.remoteMicOn = d.mic !== false;
-      if (typeof d.token === 'string' && /^[a-f0-9]{32}$/.test(d.token)) { if (d.token !== getToken()) syncNewPeer(); setToken(d.token); }
+      S.peerFp = d.fp === true ? peerPrint(S.conn) || 'yoxdur' : '';
+      takeToken(S.conn, d);
       updatePeerLabels();
       onPartnerJoined();
       send({ type: 'ready' });
+      // Təsdiq gözləyərkən kamera, mikrofon və ya avatar dəyişmiş ola bilər ('hello'-dakı köhnəlib)
+      send({ type: 'media', video: S.camOn, mic: micLive() });
+      send({ type: 'av', av: myAv });
       callCam();
       // Qonaq paylaşırdısa, yenidən qoşulandan sonra davam etsin. Fasilə: qopma vaxtı hər ikisi paylaşmağa başlayıbsa,
       // host-un 'screen-start'-ı bu müddətdə çatır və qonaq güzəştə gedir — eyni anda çağırsalar, ikisi də dayanardı
@@ -185,9 +205,11 @@ function onData(d) {
         teardownPeer();
         setStatus('Otaq doludur', 'err');
         sys('Bu otaqda artıq 2 nəfər var. Çıx və başqa kod seç.', 'warn');
+        render();
       } else {
         setStatus('Otaq doludur, yenidən yoxlanılır…', 'warn');
         scheduleRetry(5000);
+        render();
       }
       return;
   }
@@ -240,8 +262,8 @@ function onData(d) {
     case 'vq': // qəbul edən tərəf: alınan/açılan fps (paylaşan ölçünü buna görə seçir)
       onPeerVq(d);
       break;
-    case 'cd':
-      startCountdown();
+    case 'cd': // yalnız film ikimizdə də varsa (çıxmış və ya hələ açmamış tərəfdə saymır)
+      if (syncOn() ? peerIn() : mediaLocal() || mediaRemote()) startCountdown();
       break;
     case 'pin': // partnyor kameramı böyük ekrana çəkdi → paylaşım zamanı da yüksək keyfiyyət göndər
       S.peerPinned = !!d.on;
@@ -275,14 +297,13 @@ function yieldShareTo() {
 function askAdmit() {
   S.pendingAdmit = true;
   el.admitName.textContent = S.peerName;
-  showModal(el.admit);
-  el.admitYes.focus();
+  showModal(el.admit); // fokus düymədə deyil: çatda yazılan Enter/Space yad adamı buraxmasın
   Sound.play('knock');
   setStatus(`${S.peerName} qoşulmaq istəyir`, 'warn');
 }
 el.admitYes.onclick = () => {
   hideModal(el.admit);
-  if (S.pendingAdmit && S.conn?.open) { syncNewPeer(); admit(); }
+  if (S.pendingAdmit && S.conn?.open) { newPartner(); admit(true); }
   S.pendingAdmit = false;
 };
 el.admitNo.onclick = () => {
@@ -290,18 +311,60 @@ el.admitNo.onclick = () => {
   if (S.pendingAdmit && S.conn) {
     const c = S.conn;
     send({ type: 'denied' });
-    setTimeout(() => { if (S.conn === c) { closeConn(); setStatus('Partner gözlənilir', 'warn'); } }, 600);
+    setTimeout(() => { if (S.conn === c) { closeConn(); setStatus('Partnyor gözlənilir', 'warn'); } }, 600);
     sys(`${S.peerName} rədd edildi.`);
   }
   S.pendingAdmit = false;
 };
 
-function admit() {
+// Qonaq açarı göstərmədən sübut göndərib. Sübut məhz bu bağlantının barmaq izlərinə aiddir: araya girən adam onu
+// başqa bağlantıda işlədə bilməz. Tanınarsa, mən də eyni açarı bildiyimi sübut edirəm
+async function checkProof(conn, got) {
+  const token = getToken(), g = peerPrint(conn), h = myPrint(conn);
+  let ok = false, mine = '';
+  try {
+    if (token) [ok, mine] = [TrustLib.same(got, await TrustLib.proof(token, 'guest', g, h)), await TrustLib.proof(token, 'host', g, h)];
+  } catch (e) { console.warn('sübut', e); }
+  if (S.conn !== conn || S.admitted || S.pendingAdmit) return;
+  if (!ok) { askAdmit(); return; }
+  S.hostProof = mine;
+  admit();
+}
+// Otaq sahibinin göndərdiyi açar. Yaddakı açarı bildiyini sübut etməyibsə, bu, başqa kompüterdir (otaq kodunu bilən kənar adam da
+// ola bilər): xəbərdarlıq çıxır, yaddakı açar isə yalnız adam otaqda qalmağa qərar verəndən sonra əvəz olunur — yoxsa bir saxta
+// cavab əsl partnyorun açarını silər və növbəti saxtakar xəbərdarlıqsız keçərdi
+const NEW_HOST_MS = 120000;
+async function takeToken(conn, d) {
+  const old = getToken(), wasSafe = !!old && tokenSafe(), safe = d.fp === true && oneCert();
+  const token = typeof d.token === 'string' && /^[a-f0-9]{32}$/.test(d.token) ? d.token : '';
+  if (token && token !== old) newPartner();
+  if (!wasSafe) { if (token) setToken(token, safe); return; }
+  // Sübut hesablana bilmirsə (məs. SDP-də iki fərqli barmaq izi), bu da uğursuzluqdur
+  const want = await TrustLib.proof(old, 'host', myPrint(conn), peerPrint(conn)).catch(() => '');
+  if (S.conn !== conn) return;
+  if (TrustLib.same(d.proof, want)) { if (token) setToken(token, true); return; }
+  if (token) setTimeout(() => acceptHost(conn, token, safe), NEW_HOST_MS);
+  sys(`⚠️ ${S.peerName} əvvəlki partnyorun kompüterindən qoşulmayıb (və ya Synpeer onda yenidən qurulub). Tanımırsansa, otaqdan çıx.`, 'warn');
+}
+function acceptHost(conn, token, safe) {
+  if (S.conn === conn && S.admitted) setToken(token, safe);
+}
+// Otağa başqa adam (və ya yenidən təsdiqlənən kompüter) gəlib: əvvəlkinə aid icazələr və oxunma işarələri ona keçmir
+function newPartner() {
+  syncNewPeer();
+  MY_MSGS.length = 0;
+  S.lastInId = S.readSent = '';
+}
+
+// manual: adam özü "Qəbul et" basıb — köhnə açar kiminsə əlinə keçibsə, bundan sonra işləmir
+function admit(manual = false) {
   S.admitted = true;
   S.pendingAdmit = false;
+  const safe = (!!S.peerFp && oneCert()) || (!!S.hostProof && tokenSafe()); // sübutla tanınanın açarı çılpaq rejimə qayıtmır
   let token = getToken();
-  if (!token) { token = randomHex(16); setToken(token); }
-  send({ type: 'welcome', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token });
+  if (manual || !token || (safe && !tokenSafe())) token = randomHex(16);
+  setToken(token, safe);
+  send({ type: 'welcome', name: S.name, av: myAv, video: S.camOn, mic: micLive(), token, proof: S.hostProof || '', fp: oneCert() });
   // Diaqnostika: iki tərəfin hesabatını birləşdirmək üçün anonim sessiya identifikatoru (otaq kodu deyil)
   S.diagSid = randomHex(8);
   send({ type: 'diag-sid', sid: S.diagSid });

@@ -69,7 +69,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok((await A.locator('#themeList button').count()) === 4, '4 mövzu');
     await A.click('#themeList button[data-theme="violet"]');
     const acc = await A.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim());
-    ok((await A.evaluate(() => document.documentElement.dataset.theme)) === 'violet' && acc === '139 92 246', `Bənövşə mövzu tətbiq olunur (${acc})`);
+    ok((await A.evaluate(() => document.documentElement.dataset.theme)) === 'violet' && acc === '135 80 240', `Bənövşə mövzu tətbiq olunur (${acc})`);
     await A.screenshot({ path: `${SP}/v14-theme-violet.png` });
     await A.click('#themeList button[data-theme="cinema"]');
     await A.click('#settingsBtn');

@@ -62,6 +62,7 @@ function applyVolumes() {
   }
   el.volumeOut.textContent = text;
   el.voiceVolume.value = p;
+  el.voiceVolume.style.setProperty('--fill', `${p * 100}%`);
   el.voiceOut.textContent = `${Math.round(p * 100)}%`;
   const usable = volUsable();
   el.filmVolRow.classList.toggle('hidden', !usable && !!S.screenStream);

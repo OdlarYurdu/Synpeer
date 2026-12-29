@@ -17,6 +17,7 @@ const SUITES = {
   reconnect: { file: 'reconnect.e2e.js', about: 'Qopma/bərpa, host çıxanda təhvil, rədd' },
   signal: { file: 'signal.e2e.js', about: 'Ehtiyat siqnal (Nostr): server ölü / relay-lər ölü / qarışıq' },
   security: { file: 'security.e2e.js', about: 'Təsdiqsiz mesajlar, partnyor idarəsi, çat HTML, Nostr saxta/köhnə/təkrar hadisələr' },
+  identity: { file: 'identity.e2e.js', about: 'Partnyorun kimliyi (sübut, barmaq izi), eyni anda paylaşma, pəncərələrdə klaviatura' },
   kino: { file: 'kino.e2e.js', electron: true, about: 'Electron: Kino brauzeri, pleyer, bərpa, diaqnostika, yeniləmə' },
   watch: { file: 'watch.e2e.js', electron: true, about: 'Electron: Birgə izləmə — iki proqram, şəbəkə gecikməsi, həqiqi vaxt fərqi' },
   site: { file: 'site.e2e.js', electron: true, about: 'Electron: Birgə izləmə — saytların davranışı (yeni tab, tam ekran, yönləndirmə, ilişmə, qısa klip)' },

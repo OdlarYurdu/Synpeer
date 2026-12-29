@@ -10,9 +10,9 @@ const writeJson = (k, v) => store.set(k, JSON.stringify(v));
 // ---------- Mövzu ----------
 const THEMES = [
   { id: 'cinema', name: 'Kino', sw: '#d9363e', bg: 'linear-gradient(135deg, #1a0d10, #0b0b10)' },
-  { id: 'night', name: 'Gecə', sw: '#3b82f6', bg: 'linear-gradient(135deg, #0d1730, #0a0e18)' },
+  { id: 'night', name: 'Gecə', sw: '#2f6df0', bg: 'linear-gradient(135deg, #0d1730, #0a0e18)' },
   { id: 'amoled', name: 'AMOLED', sw: '#e11d48', bg: '#000' },
-  { id: 'violet', name: 'Bənövşə', sw: '#8b5cf6', bg: 'linear-gradient(135deg, #24133f, #0e0a18)' },
+  { id: 'violet', name: 'Bənövşə', sw: '#8750f0', bg: 'linear-gradient(135deg, #24133f, #0e0a18)' },
 ];
 function applyTheme(id) {
   const t = THEMES.find((x) => x.id === id) || THEMES[0];
@@ -98,7 +98,8 @@ function miniAvatar(who) {
 const RECENT_MAX = 5;
 function getRecent() {
   const list = readJson('wp-recent', []);
-  return Array.isArray(list) ? list.filter((r) => r && typeof r.room === 'string' && ROOM_RE.test(r.room)).slice(0, RECENT_MAX) : [];
+  return Array.isArray(list) ? list.filter((r) => r && typeof r.room === 'string' && ROOM_RE.test(r.room)).slice(0, RECENT_MAX)
+    .map((r) => ({ ...r, peer: typeof r.peer === 'string' ? r.peer : '' })) : [];
 }
 function addRecent(room, peer) {
   const old = getRecent();
@@ -141,7 +142,7 @@ function renderRecent() {
     go.innerHTML = '<svg class="i"><use href="#i-fwd"/></svg>';
     const open = () => { el.roomInput.value = r.room; join(); };
     item.onclick = open;
-    item.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    item.onkeydown = (e) => { if (e.target === item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }; // içindəki × düyməsi öz işini görür
     item.append(av, main, del, go);
     return item;
   }));
@@ -198,7 +199,7 @@ function bmCard(b, suggest) {
     card.append(x);
   }
   card.onclick = () => startFilm(b.u);
-  card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startFilm(b.u); } };
+  card.onkeydown = (e) => { if (e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); startFilm(b.u); } };
   return card;
 }
 function renderLibrary() {
@@ -229,6 +230,7 @@ async function copyText(text, btn) {
     }
   } catch {
     prompt('Bunu partnyoruna göndər:', text);
+    Y.beat = performance.now(); // system.js ask() kimi: sual pəncərəsi yuxu sayılmasın
   }
 }
 const inviteText = (room) => (isDesktop ? room : `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}`);
@@ -322,6 +324,10 @@ function ambientDraw() {
   if (!ambientOn()) { ambientTick(); return; }
   const v = el.stageVideo;
   if (v.readyState < 2) return;
+  const n = v.getVideoPlaybackQuality?.().totalVideoFrames; // film dayanıbsa, eyni kadr təkrar çəkilmir
+  if (n && n === AMB.frames && v.srcObject === AMB.src) return;
+  AMB.frames = n;
+  AMB.src = v.srcObject;
   try {
     AMB.ctx ||= el.ambient.getContext('2d', { alpha: false });
     AMB.ctx.drawImage(v, 0, 0, el.ambient.width, el.ambient.height);

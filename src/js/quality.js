@@ -45,7 +45,7 @@ function qualityLadder(w, h, fpsOnly = false) {
   qualityApply();
 }
 
-// 1080p-nin bitrate həddi internetə görə 8–14 Mbit/s (lib/quality-lib.js). true — hədd dəyişib
+// 1080p-nin bitrate həddi 8 Mbit/s-dir; aparat H.264-də ölçülmüş internetə görə 11, sonra 14-ə qalxır (lib/quality-lib.js). true — hədd dəyişib
 const qualityRate = (avail) => Q.rate.tick(Q.ctl.rung, { hw: preferH264 && !!h264Hw, avail }, performance.now()) !== null;
 
 async function qualityApply() {

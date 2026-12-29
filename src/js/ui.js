@@ -10,6 +10,7 @@ function render() {
   if (!screen) S.pinCam = S.peerPinned = false;
   const view = syncOn(); // Birgə izləmə: film <webview>-dadır, paylaşım yoxdur
   el.watchView.classList.toggle('hidden', !view);
+  el.stageVideo.classList.toggle('hidden', !!view); // boş video saytın üstündə qalıb klikləri tutmasın
   const camLive = S.admitted && !!S.remoteCam && S.remoteVideoOn;
   const pinned = !!screen && S.pinCam;
   // Böyük ekran: film (və ya yer dəyişəndə partnyorun kamerası); heç nə paylaşılmırsa — partnyorun kamerası (Meet kimi)
@@ -32,6 +33,7 @@ function render() {
   setSrc(el.remoteCam, tileOn ? (pinned ? screen : S.remoteCam) : null);
   el.remoteAvatar.classList.toggle('hidden', pinned || camLive);
   el.remoteLabel.textContent = pinned ? 'Film' : S.peerName;
+  el.remoteTile.title = view ? 'Dartıb istədiyin yerə qoy' : 'Dartıb istədiyin yerə qoy · Klik: böyük ekranla yer dəyiş (P)'; // birgə izləmədə film kiçik pəncərəyə keçə bilmir
   el.remoteMicOff.classList.toggle('hidden', pinned || S.remoteMicOn);
 
   // Səs: video elementlərindən asılı deyil (yer dəyişmə səsi kəsmir)
@@ -75,19 +77,18 @@ function togglePin(force) {
 }
 
 function renderPlaceholder() {
-  let title, text, code = false, share = false;
+  let title, text, code = false;
   if (S.denied) {
     title = 'Qoşulma rədd edildi';
     text = 'Otaq sahibi səni qəbul etmədi. Çıx və kodu yoxla.';
-  } else if (S.admitted) {
-    title = 'Hər şey hazırdır 🍿';
-    text = canShare ? 'Filmi aç və ekranı paylaş — və ya partnyorunun paylaşmasını gözlə.' : 'Partnyorun ekranı paylaşanda film burada görünəcək.';
-    share = canShare;
+  } else if (S.fullTries && !S.conn) {
+    title = 'Otaq doludur';
+    text = S.leaving ? 'Bu otaqda artıq 2 nəfər var. Çıx və başqa kod seç.' : 'Bu otaqda artıq 2 nəfər var. Yer boşalsa, özü qoşulacaq.';
   } else if (S.role === 'guest' && S.conn?.open) {
     title = 'Təsdiq gözlənilir';
     text = 'Otaq sahibi səni qəbul etməlidir.';
   } else if (S.role === 'host') {
-    title = 'Partner gözlənilir';
+    title = 'Partnyor gözlənilir';
     text = 'Bu kodu partnyoruna göndər:';
     code = true;
   } else {
@@ -98,7 +99,6 @@ function renderPlaceholder() {
   el.phTitle.textContent = title;
   el.phText.textContent = text;
   el.phCode.classList.toggle('hidden', !code);
-  el.phShare.classList.toggle('hidden', !share);
 }
 
 function setSrc(video, stream) {
@@ -118,8 +118,9 @@ el.status.addEventListener('click', () => { if (S.retryAt) retryNow(); });
 // Status üzərinə gələndə: hansı siqnal yolları işləyir (PeerJS serveri / ehtiyat Nostr relay-ləri)
 window.WPSignal?.onStatus((st) => {
   diag('siqnal:', `PeerJS ${st.server ? '✓' : '✗'}, relay ${st.relays}/${st.total}`);
-  el.status.title = `Server: ${st.server ? '✓ PeerJS' : '✗ PeerJS'} · Ehtiyat: ${st.relays}/${st.total} relay`
+  S.sigTitle = `Server: ${st.server ? '✓ PeerJS' : '✗ PeerJS'} · Ehtiyat: ${st.relays}/${st.total} relay`
     + (!st.server && st.relays ? '\nPeerJS serveri cavab vermir — ehtiyat kanal işləyir.' : '');
+  showRetryCountdown();
 });
 
 // ---------- Popover və modallar ----------
@@ -144,18 +145,30 @@ document.addEventListener('mousedown', (e) => {
   if (!e.target.closest?.('.pop-wrap') && anyPopOpen()) togglePop(null, null, false);
 });
 
-let lastFocus = null;
+// Ən üstdəki birincidir. Açıq pəncərədən başqa hər şey `inert`-dir: Tab və Enter arxadakı düymələrə çatmır
+const MODALS = [el.admit, el.diagConsent, el.watchAsk, el.picker, el.help, el.diagPanel];
+const openModal = () => MODALS.find((m) => !m.classList.contains('hidden'));
+const focusBack = new Map(); // pəncərə → açılmamışdan əvvəl fokusda olan
+function syncInert() {
+  const top = openModal();
+  for (const n of [el.lobby, el.room, ...MODALS]) n.inert = !!top && n !== top;
+}
 function showModal(m) {
-  lastFocus = document.activeElement;
+  if (m.classList.contains('hidden')) focusBack.set(m, document.activeElement);
   m.classList.remove('hidden');
   document.body.classList.remove('idle');
+  syncInert();
+  if (openModal() === m) m.focus(); // düymədə yox: həmin an yazılan Enter/Space cavab sayılmasın
 }
 function hideModal(m) {
   if (m.classList.contains('hidden')) return;
   m.classList.add('hidden');
-  if (lastFocus?.isConnected) lastFocus.focus();
+  syncInert();
+  const top = openModal(), back = focusBack.get(m);
+  focusBack.delete(m);
+  if (top) top.focus();
+  else if (back?.isConnected && back !== document.body) back.focus();
 }
-const openModal = () => [el.admit, el.diagConsent, el.watchAsk, el.picker, el.help, el.diagPanel].find((m) => !m.classList.contains('hidden'));
 el.helpBtn.onclick = () => showModal(el.help);
 el.helpClose.onclick = () => hideModal(el.help);
 el.help.addEventListener('mousedown', (e) => e.target === el.help && hideModal(el.help));
@@ -164,7 +177,6 @@ el.help.addEventListener('mousedown', (e) => e.target === el.help && hideModal(e
 el.micBtn.onclick = () => toggleMic();
 el.camBtn.onclick = () => toggleCam();
 el.shareBtn.onclick = () => toggleShare();
-el.phShare.onclick = () => toggleShare();
 el.chatBtn.onclick = () => toggleChat();
 el.chatClose.onclick = () => toggleChat(false);
 el.fsBtn.onclick = () => toggleFullscreen();
@@ -203,6 +215,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 function toggleCams() {
+  if (S.pinCam) togglePin(false); // film kiçik pəncərədədir: kameralarla birlikdə gizlənməsin
   const hidden = el.cams.classList.toggle('collapsed');
   el.camsToggle.setAttribute('aria-pressed', String(!hidden));
   queueLayout();

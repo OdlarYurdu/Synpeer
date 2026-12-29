@@ -79,12 +79,17 @@ function setupShare(stream, wantAudio, film = false) {
   S.filmShare = film;
   Q.filmFps = 30;
   S.shareStartedAt = Date.now();
+  screenFails = 0;
   Q.warned = false;
   const v = stream.getVideoTracks()[0];
   DM.captureStart(stream, film);
   if (v) {
     v.contentHint = 'motion'; // film: kəskinlikdən çox axıcılıq vacibdir
-    v.onended = () => S.screenStream === stream && stopShare();
+    v.onended = () => {
+      if (S.screenStream !== stream) return;
+      if (!film) sys('Paylaşılan pəncərə və ya ekran bağlandı — paylaşım dayandı.', 'warn');
+      stopShare();
+    };
   }
   const a = stream.getAudioTracks()[0];
   if (wantAudio && !a) {
@@ -93,7 +98,7 @@ function setupShare(stream, wantAudio, film = false) {
   }
   if (film) sys('🎬 Kino brauzeri paylaşılır. Filmi səhnənin üzərində klikləyib idarə et — arxa fonda dayanmayacaq.');
   else if (a && isDesktop && a.getSettings().restrictOwnAudio !== true) {
-    sys('ℹ️ Sistem səsi paylaşılır. Partnyor öz səsini exo kimi eşidirsə, qulaqlıq tax və Partner səsini bir az azalt.', 'warn');
+    sys('ℹ️ Sistem səsi paylaşılır. Partnyor öz səsini exo kimi eşidirsə, qulaqlıq tax və partnyorun səsini bir az azalt.', 'warn');
   }
   callScreen();
   render();
@@ -128,7 +133,10 @@ document.querySelectorAll('.tab').forEach((tab) => {
 });
 
 function showPickerKind() {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.kind === pickerKind));
+  document.querySelectorAll('.tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.kind === pickerKind);
+    t.setAttribute('aria-selected', String(t.dataset.kind === pickerKind));
+  });
   const film = pickerKind === 'film';
   el.filmPanel.classList.toggle('hidden', !film);
   el.sources.classList.toggle('hidden', film);

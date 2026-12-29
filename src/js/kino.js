@@ -79,7 +79,7 @@ el.fbStar.onclick = () => {
   if (!isWebUrl(S.film.url)) return;
   const on = toggleBookmark(S.film.url, S.film.title);
   renderFilmBar();
-  sys(on ? `⭐ Əlfəcinlərə əlavə edildi: ${S.film.title || hostOf(S.film.url)}` : 'Əlfəcin silindi.');
+  sys(on ? `⭐ Əlfəcinlərə əlavə edildi: ${S.film.title || hostOf(S.film.url)}` : 'Əlfəcin silindi.', '', 'əlfəcin dəyişdi'); // səhifənin adı jurnala düşmür
 };
 const filmNav = (a) => window.desktop.film.nav(a).catch(() => {});
 // Birgə izləmədə bu da istifadəçinin seçimidir (klik saytda olmadığı üçün main bunu görmür)

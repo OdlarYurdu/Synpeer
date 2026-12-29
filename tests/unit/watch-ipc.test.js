@@ -63,7 +63,7 @@ test('əmr yalnız seçilmiş pleyer çərçivəsinə, süzülmüş halda gedir;
 });
 test('vəziyyət və hərəkət yalnız həmin çərçivədən, yalnız tanınan sahələrlə qəbul olunur', async () => {
   const v = await view(), ad = frame(9);
-  const s = { v: 3, t: 1, d: 100, rs: 4, ahead: 9, e: 0.01, rate: 1, ad: false, busy: true, evil: 'x' };
+  const s = { v: 3, t: 1, d: 100, rs: 4, ahead: 9, e: 0.01, rate: 1, n: 2, ad: false, busy: true, evil: 'x' };
   rec.on['sync-side'](ev(v, v.player), s);
   assert.strictEqual(v.out('watch-side').length, 0, 'əmr verilməmiş çərçivə');
   await rec.handle['watch-set'](app, '1:7', T);
@@ -174,6 +174,11 @@ test('birbaşa görünüşdə sayta tam ekran verilmir, onun düyməsi tətbiqin
   v.wc.emit('before-input-event', {}, { type: 'keyDown', key: 'a' });
   v.wc.emit('before-input-event', {}, { type: 'keyDown', key: 'Escape' });
   assert.strictEqual(v.out('watch-esc').length, 1);
+  let stopped = 0;
+  Date.now = () => real.now() + 60000; // əvvəlki keçiddən çox sonra
+  v.js.length = 0;
+  for (const isAutoRepeat of [false, true]) v.wc.emit('before-input-event', { preventDefault: () => stopped++ }, { type: 'keyDown', key: 'F11', isAutoRepeat });
+  assert.deepStrictEqual([v.js, stopped], [[['toggleFullscreen()', true]], 2], 'F11 saytda olanda da tam ekran edir');
 });
 test('birgə izləmədə bufer 15 saniyə boş qalanda səhifə yenilənir; yeri və oynamanı vaxt xətti bərpa edir', async () => {
   const v = await view();

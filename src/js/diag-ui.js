@@ -34,7 +34,7 @@ function roomInfo() {
   };
 }
 function devLabels() {
-  const lab = (kind) => { const t = S.localStream?.getTracks().find((x) => x.kind === kind && x.readyState === 'live' && x.label); return t ? t.label.slice(0, 80) : null; };
+  const lab = (kind) => { const t = S.localStream?.getTracks().find((x) => x.kind === kind && x.readyState === 'live' && x.label); return t ? DiagLib.deviceName(t.label) : null; };
   return { camera: lab('video'), mic: lab('audio') };
 }
 async function localReport(maxSnapshots) {
@@ -269,6 +269,7 @@ async function renderDiag() {
       ['Partnyor: GPU-lar', DG.remote && !DG.remote.na && Array.isArray(DG.remote.system?.gpus) ? DG.remote.system.gpus.map((g) => `${g.name}${g.chromiumActive ? ' ←' : ''}`) : undefined],
     ],
   };
+  el.diagPeer.disabled = !S.admitted || !!DG.req; // panel açıq ikən partnyor gələ və gedə bilər
   let list;
   try { list = tabs[DG.tab](); } catch (e) { list = [['Bölmə göstərilmədi', DiagLib.NA('failed', e.message), '', true]]; }
   if (!isDesktop && ['hw', 'app', 'yt'].includes(DG.tab)) list.unshift(['Qeyd', 'brauzer versiyası: sistem, proses və Kino ölçmələri yalnız quraşdırılmış tətbiqdə var']);

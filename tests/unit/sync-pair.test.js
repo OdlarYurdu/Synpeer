@@ -307,3 +307,169 @@ test('əlaqə qayıdan anda seçilən video köhnə filmlə əvəz olunmur', asy
   assert.strictEqual(s.A.view?.url, Y2, s.A.st());
   await together(s, 'yeni video');
 });
+
+// ---------- 2.1.7 ----------
+test('pleyer oynamaqdan imtina edir: o biri tərəf eyni saniyələrə dövrə baxmır, səbəb və "Onsuz davam et" görünür', async () => {
+  for (const [bad, good] of [['B', 'A'], ['A', 'B']]) {
+    const s = await start();
+    const v = s[bad].view.video, play = v.play;
+    v.pause(); v.play = () => Promise.reject(new Error('NotAllowedError'));
+    await s.run(25000);
+    const from = t(s[good]);
+    await s.run(10000);
+    assert.ok(s[good].view.video.paused && Math.abs(t(s[good]) - from) < 0.05, `${good} dövrə baxır: ${from} → ${t(s[good])}`);
+    assert.ok(s[good].skipShown(), `${good}: düymə görünmür — ${s[good].st()}`);
+    assert.match(s[good].x('syncText()'), /oynamır/);
+    s[good].x('syncSkip()'); await s.run(20000);
+    assert.ok(t(s[good]) - from > 10, `${good} onsuz davam etmir: ${s[good].st()}`);
+    // Pleyer işə düşəndə yenidən birlikdə
+    v.play = play;
+    s[bad].x("syncCmd('pause')"); await s.run(1000); s[bad].x("syncCmd('play')");
+    await s.run(15000);
+    await together(s, `${bad} qayıdıb`);
+  }
+});
+test('film dayanmış pleyerdə ▶ basılanda davam edir', async () => {
+  const s = await start();
+  const v = s.B.view.video, play = v.play;
+  v.pause(); v.play = () => Promise.reject(new Error('NotAllowedError'));
+  await s.run(25000);
+  v.play = play;
+  s.B.x("syncCmd('play')"); await s.run(8000);
+  await together(s, '▶');
+});
+test('filmin sonunda sayt başqa səhifəyə keçir, istifadəçi Geri basır: film əvvəldən başlamır və heç kim ayrılmır', async () => {
+  for (const who of ['A', 'B']) {
+    const s = await start(F);
+    s.A.x("syncCmd('seekTo', 4900)"); await s.run(4000);
+    await together(s, 'sona yaxın');
+    s[who].nav('https://film.example/next', false); await s.run(900);
+    s[who].nav(F, true); await s.run(15000);
+    assert.ok(t(s.A) > 4900 && t(s.B) > 4900, `${who}: ${s.A.st()} ${s.B.st()}`);
+    await together(s, `${who} Geri`);
+  }
+});
+test('otaq sahibi təklifə cavab vermir: qonaq 10 saniyədən sonra seçdiyini tək izləyə bilir', async () => {
+  const s = await start();
+  s.B.nav(G, true); await s.run(5000);
+  assert.ok(asked(s.A) && !s.B.skipShown());
+  await s.run(9000);
+  assert.ok(s.B.skipShown(), s.B.st());
+  s.B.x('syncSkip()'); await s.run(4000);
+  assert.ok(!asked(s.A), 'sual bağlanır');
+  assert.ok(!s.B.muted && await s.B.moving(), s.B.st());
+  assert.ok(await s.A.moving(), s.A.st());
+});
+test('eyni uzunluqlu növbəti seriya: hər ikisi yeni seriyaya keçir; dublyaj dəyişəndə yer itmir', async () => {
+  const E1 = F, E2 = 'https://film.example/seriya-2', E0 = 'https://film.example/seriya-1', DUB = 'https://film.example/a?dil=tr';
+  for (const who of ['A', 'B']) for (const [from, to, zero] of [[E0, E2, true], [E1, DUB, false]]) {
+    const f = { ...films(), [E0]: { d: 1420 }, [E2]: { d: 1420.4 }, [DUB]: { d: 5000.3 } };
+    const s = await start(from, f);
+    await s.run(40000);
+    const pos = t(s.A);
+    s[who].view.url = to; s[who].navInPage(to); await s.run(300); s[who].view.video.load(f[to].d);
+    await s.run(15000);
+    if (asked(s.A)) s.A.x('el.watchYes.onclick()');
+    if (asked(s.B)) s.B.x('el.watchYes.onclick()');
+    await s.run(5000);
+    assert.strictEqual(s.A.view.url, to, who); assert.strictEqual(s.B.view.url, to, who);
+    await together(s, `${who} ${to}`);
+    assert.ok(zero ? t(s.A) < 30 : t(s.A) > pos, `${to}: ${pos} → ${t(s.A)}`);
+  }
+});
+test('sayt gec qoşulan qonağı başqa ünvana yönləndirir: film hamıda əvvəldən başlamır', async () => {
+  const f = { ...films(), [F + '?dil=az']: { d: 5000 } };
+  const s = await start(F, f);
+  s.B.x('syncClose()'); s.B.x('syncReset()'); await s.run(1000);
+  s.drop(); await s.run(1000);
+  s.A.x("syncCmd('play')"); await s.run(60000);
+  s.B.redirect = { [F]: F + '?dil=az' };
+  s.connect(); await s.run(2000);
+  if (asked(s.B)) s.B.x('el.watchYes.onclick()');
+  await s.run(15000);
+  assert.ok(t(s.A) > 60, `əvvəldən başladı: ${t(s.A)}`);
+  await together(s, 'yönləndirmə');
+});
+test('kompüter yuxuya gedib-gəlir: film yuxunun vaxtı qədər irəli sıçramır', async () => {
+  const s = mk(films());
+  s.A.x(`startWatch('${Y1}')`); await s.run(20000);
+  const was = t(s.A);
+  s.A.slept += 180000; await s.run(3000);
+  assert.ok(s.A.view.video.paused && Math.abs(t(s.A) - was) < 1.5, `${was} → ${t(s.A)}`);
+  s.A.x("syncCmd('play')"); await s.run(3000);
+  assert.ok(await s.A.moving() && t(s.A) < was + 10, s.A.st());
+});
+test('tək izləyən sahibdə növbəti seriya: çıxmış partnyor yenidən çağırılmır və film onu gözləmir', async () => {
+  const s = await start(F);
+  s.B.x('syncClose()'); await s.run(1000);
+  s.A.x("syncCmd('play')"); await s.run(2000);
+  s.A.x("syncCmd('seekTo', 4900)"); await s.run(3000);
+  s.A.nav(G, false); await s.run(12000);
+  assert.ok(!asked(s.B));
+  assert.ok(await s.A.moving(), s.A.st());
+});
+test('qonaq → düyməsini iki dəfə tez basır: film 20 saniyə irəli gedir', async () => {
+  const s = await start();
+  await s.run(5000);
+  const was = t(s.B);
+  s.B.x("syncCmd('seek', 10)"); await s.run(50); s.B.x("syncCmd('seek', 10)");
+  await s.run(4000);
+  assert.ok(Math.abs(t(s.A) - was - 20) < 5, `${was} → ${t(s.A)}`);
+  await together(s, '+20');
+});
+test('reklam filmin üstündə ayrıca videoda gedir: film altında oynadılmır, o biri tərəf gözləyir', async () => {
+  const s = await start(F);
+  const pg = s.B.view, box = { width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 };
+  pg.video.getBoundingClientRect = () => box;
+  const ad = { isConnected: true, paused: false, ended: false, readyState: 4, duration: 20, getBoundingClientRect: () => box, addEventListener() {}, removeEventListener() {} };
+  pg.videos = [pg.video, ad];
+  await s.run(6000); // sayt filmi özü dayandırmayıb
+  assert.ok(pg.video.paused, 'film reklamın altında oynayır');
+  assert.ok(s.A.view.video.paused, 'sahib gözləmir');
+  pg.videos = [pg.video]; await s.run(6000);
+  await together(s, 'reklamdan sonra');
+  for (const [why, x] of [['fonda təkrarlanan', { ...ad, loop: true }], ['görünməyən', { ...ad, checkVisibility: () => false }]]) {
+    pg.videos = [pg.video, x]; await s.run(5000);
+    await together(s, why + ' video reklam deyil');
+  }
+  pg.videos = [{ ...ad, getBoundingClientRect: () => ({ ...box, width: 90, right: 90 }) }, pg.video]; await s.run(5000);
+  await together(s, 'filmin altındakı video reklam deyil');
+});
+test('partnyordan boş vəziyyət gəlir: göstərici pozulmur', async () => {
+  const s = await start();
+  s.B.x("onSyncMsg({ type: 'sy-info' })");
+  assert.ok(s.B.x('Number.isFinite(Y.theirs.t)'));
+});
+test('tək izləyən sahib saytda linklə başqa film seçir: çıxmış partnyordan yenidən soruşulur', async () => {
+  const s = await start(F);
+  s.B.x('syncClose()'); await s.run(1000);
+  s.A.x("syncCmd('play')"); await s.run(3000);
+  s.A.view.url = F + '?ep=2'; s.A.navInPage(F + '?ep=2'); await s.run(300); s.A.view.video.load(4000);
+  await s.run(6000);
+  assert.ok(asked(s.B), s.A.st());
+});
+test('server və ya keyfiyyət dəyişəndə film əvvəldən başlamır', async () => {
+  for (const [a, b] of [['?server=1', '?server=2'], ['?quality=720', '?quality=1080']]) for (const who of ['A', 'B']) {
+    const f = { ...films(), [F + a]: { d: 5000 }, [F + b]: { d: 5000.2 } };
+    const s = await start(F + a, f);
+    await s.run(40000);
+    s[who].view.url = F + b; s[who].navInPage(F + b); await s.run(300); s[who].view.video.load(5000.2);
+    await s.run(20000);
+    for (const x of [s.A, s.B]) if (asked(x)) x.x('el.watchYes.onclick()');
+    await s.run(5000);
+    assert.ok(t(s.A) > 45, `${who} ${b}: ${t(s.A)}`);
+    await together(s, `${who} ${b}`);
+  }
+});
+test('eyni yerdə iki ayrı qısa dayanma pleyerin işləmədiyi sayılmır', async () => {
+  const s = await start();
+  const v = s.B.view.video, play = v.play;
+  const stall = async () => {
+    s.A.x("syncCmd('seekTo', 100)"); await s.run(500);
+    v.pause(); v.play = () => Promise.reject(new Error('AbortError'));
+    await s.run(4500); v.play = play; await s.run(8000);
+  };
+  await stall(); await together(s, 'birinci');
+  await s.run(60000);
+  await stall(); await together(s, 'ikinci');
+});

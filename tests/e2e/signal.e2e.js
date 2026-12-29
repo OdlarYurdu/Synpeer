@@ -58,7 +58,7 @@ const localRelays = (ctx) => ctx.routeWebSocket(/^wss:\/\/(offchain\.pub|nos\.lo
     if (expect) {
       ok(connected, `${label}: bağlandı (host ${tHost} ms, cəmi ${Date.now() - t0} ms) A=${JSON.stringify(st[0])} B=${JSON.stringify(st[1])}`);
       if (connected) {
-        await A.fill('#chatInput', 'salam ' + label); await A.press('#chatInput', 'Enter');
+        await A.click('#chatBtn'); await A.fill('#chatInput', 'salam ' + label); await A.press('#chatInput', 'Enter');
         try { await B.waitForFunction((x) => [...document.querySelectorAll('#messages li')].some((l) => l.textContent.includes(x)), 'salam ' + label, { timeout: 8000 }); ok(true, `${label}: çat mesajı çatdı`); }
         catch { ok(false, `${label}: çat mesajı çatmadı`); }
         const dup = await B.evaluate((x) => [...document.querySelectorAll('#messages li')].filter((l) => l.textContent.includes(x)).length, 'salam ' + label);

@@ -26,7 +26,11 @@ function guardAttach(win) {
     if (!w) { wc.close(); return; }
     film.adopt(wc);
     wc.on('input-event', onInput);
-    wc.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') toWin('watch-esc'); });
+    wc.on('before-input-event', (e, i) => {
+      if (i.type !== 'keyDown') return;
+      if (i.key === 'Escape') toWin('watch-esc');
+      else if (i.key === 'F11') { e.preventDefault(); if (!i.isAutoRepeat) film.viewFullscreen(); } // fokus saytda olanda da işləsin
+    });
     // Tam ekran çağırışı əvəz olunsun (film-sync.js); təkrarı zərərsizdir. Pleyer çərçivəsinə set() də bildirir
     for (const e of ['dom-ready', 'did-frame-finish-load']) wc.on(e, () => { for (const f of wc.mainFrame.framesInSubtree) post(f, 'sync-view'); });
     // Yeni səhifə videonu özü başlada bilər — ortaq vaxt xətti pleyerə çatana qədər səssizdir
@@ -42,6 +46,7 @@ function guardAttach(win) {
     film.open(w.url).catch(() => {});
   });
 }
+const dropWanted = () => { wanted = null; };
 function onInput(_e, ev) {
   const t = Date.now();
   if (ev.type === 'mouseDown' || ev.type === 'rawKeyDown' || ev.type === 'keyDown') lastInput = t;
@@ -118,4 +123,4 @@ function registerWatchIpc() {
   });
 }
 
-module.exports = { guardAttach, registerWatchIpc };
+module.exports = { guardAttach, registerWatchIpc, dropWanted };

@@ -26,6 +26,17 @@
     const share = (v, room) => (room > 0.5 ? clamp(v / room, 0, 1) : 0);
     return { x: share(x - r.x, r.w - fw), y: share(y - r.y, r.h - fh), w: fw / r.w };
   }
+  // Bir kamera daşınandan sonra yadda saxlanacaq yerlər. was: [[ad, ekrandakı düzbucaqlı]], moved: daşınan kamera.
+  // O biri kameraya sahə dəyişməyibsə toxunulmur; dəyişibsə, ekrandakı yerində qalır, seçilmiş ölçüsü isə saxlanılır
+  // (dar pəncərədə müvəqqəti kiçilmiş ölçü yaddaşa düşsəydi, pəncərə böyüyəndə kamera kiçik qalardı)
+  function keep(pos, was, moved, before, after) {
+    const same = ['x', 'y', 'w', 'h'].every((k) => Math.abs(before[k] - after[k]) < 0.5), out = {};
+    for (const [name, c] of was) {
+      if (name === moved) out[name] = toPos(c, after);
+      else if (!same) out[name] = { ...toPos(c, after), w: pos[name].w };
+    }
+    return out;
+  }
   // Ölçü tutacağı sahənin ortasına baxan küncdədir: kamera divara yaxın olanda da böyütməyə yer olur
   const corner = (c, r) => (c.y + c.h / 2 > r.y + r.h / 2 ? 'n' : 's') + (c.x + c.w / 2 > r.x + r.w / 2 ? 'w' : 'e');
   // c — başlanğıc yer, k — tutulan künc, (dx, dy) — siçanın yolu. Qarşı künc yerində qalır.
@@ -48,5 +59,5 @@
     }
     return out;
   }
-  return { RATIO, MIN_W, fitW, toRect, toPos, corner, resize, parse };
+  return { RATIO, MIN_W, fitW, toRect, toPos, keep, corner, resize, parse };
 });

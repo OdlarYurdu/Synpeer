@@ -6,6 +6,8 @@ const S = {
   film: null, // Kino brauzeri (gizli işləyir, görüntüsü səhnəyə tutulur)
   filmFrom: '', // Kino-da açılan (açılmış) səhifənin ünvanı: ev şəbəkəsinə yönləndirmə yoxlanışı üçün
   filmView: false, // Birgə izləmə: Kino ayrıca pəncərə deyil, tətbiq pəncərəsinin içindəki <webview>-dur
+  page: 0, // tətbiq səhifəsinin neçənci yüklənməsidir: gözləmə zamanı yenilənibsə, köhnə istək icra olunmur
+  quitting: false,
 };
 const winAlive = () => !!S.win && !S.win.isDestroyed();
 const filmAlive = () => !!S.film && !S.film.isDestroyed();

@@ -39,13 +39,15 @@ function camsPlace() {
     if (Cams.busy !== name) tile.dataset.grip = CamsLib.corner(c, area); // ölçü dəyişərkən künc sıçramasın
   }
 }
-function camsSave() {
+// name — indi yeri/ölçüsü dəyişən kamera
+function camsSave(name) {
   // Yuxarı zolaq indi daralıb-genişlənə bilər: sahə dəyişsə də, kameralar ekranda buraxıldığı yerdə qalır
   // (gizli kamera ölçülmür: onun ekranda yeri yoxdur, yaddaşdakı yeri toxunulmaz qalır)
-  const was = CAM_TILES.filter(([name, tile]) => Cams.pos[name] && !tile.classList.contains('hidden')).map(([name, tile]) => [name, tileRect(tile)]);
+  const before = camArea();
+  const was = CAM_TILES.filter(([n, tile]) => Cams.pos[n] && !tile.classList.contains('hidden')).map(([n, tile]) => [n, tileRect(tile)]);
   layoutBars();
   const area = camArea();
-  for (const [name, c] of was) Cams.pos[name] = CamsLib.toPos(c, area);
+  Object.assign(Cams.pos, CamsLib.keep(Cams.pos, was, name, before, area));
   camsPlace();
   store.set('wp-cams', JSON.stringify(Cams.pos));
 }
@@ -55,16 +57,23 @@ function tileRect(tile) {
   const t = tile.getBoundingClientRect(), th = el.theater.getBoundingClientRect();
   return { x: t.left - th.left, y: t.top - th.top, w: t.width, h: t.height };
 }
-// Siçanı buraxana qədər izlə: move(dx, dy), sonda end()
+// Siçanı buraxana qədər izlə: move(dx, dy), sonda end(). Birgə izləmədə sayt ayrı prosesdir. Həqiqi siçanı Chromium
+// buraxılana qədər bizdə saxlayır (ölçülüb), süni hadisələrdə isə (test, uzaqdan idarə) sayt onu alırdı: bu müddətdə sayt siçana bağlıdır
 function track(node, e, move, end) {
   try { node.setPointerCapture(e.pointerId); } catch {}
-  const on = (ev) => { if (ev.pointerId === e.pointerId) move(ev.clientX - e.clientX, ev.clientY - e.clientY); };
+  el.room.classList.add('tracking');
+  const on = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (!ev.buttons) { off(ev); return; } // buraxma anı itib
+    move(ev.clientX - e.clientX, ev.clientY - e.clientY);
+  };
   const off = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
     node.removeEventListener('pointermove', on);
     node.removeEventListener('pointerup', off);
     node.removeEventListener('pointercancel', off);
     node.removeEventListener('lostpointercapture', off);
+    el.room.classList.remove('tracking');
     end();
   };
   node.addEventListener('pointermove', on);
@@ -97,7 +106,7 @@ for (const [name, tile] of CAM_TILES) {
       hoverChrome = false; // siçan kameranın üstündə qalıb: düymələr yenə özü gizlənə bilsin
       wake();
       tile.classList.remove('dragging');
-      camsSave();
+      camsSave(name);
       setTimeout(() => { dragged = false; }, 0); // klik pointerup-dan dərhal sonra gəlir
     });
   });
@@ -118,10 +127,10 @@ for (const [name, tile] of CAM_TILES) {
       const area = camArea();
       Cams.pos[name] = CamsLib.toPos(CamsLib.resize(c, k, dx, dy, area), area);
       layoutBars();
-    }, () => { Cams.busy = null; tile.classList.remove('resizing'); camsSave(); });
+    }, () => { Cams.busy = null; tile.classList.remove('resizing'); camsSave(name); });
   });
 
-  home.addEventListener('click', (e) => { e.stopPropagation(); home.blur(); Cams.pos[name] = null; camsSave(); });
+  home.addEventListener('click', (e) => { e.stopPropagation(); home.blur(); Cams.pos[name] = null; camsSave(name); });
   home.addEventListener('dblclick', (e) => e.stopPropagation());
 }
 

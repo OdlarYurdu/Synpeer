@@ -79,11 +79,11 @@
       <div class="lobby-grid">
       <div class="lobby-hero">
         <h1>Watch together.<br /><span>Anywhere.</span></h1>
-        <p class="lead">Filmi aç, bir-birinizi görün və eşidin. Server yoxdur, qeydiyyat yoxdur — yalnız ikiniz.</p>
+        <p class="lead">Filmi aç, bir-birinizi görün və eşidin. Qeydiyyat yoxdur, server qurmaq lazım deyil — yalnız ikiniz.</p>
         <ul class="features">
           <li><span class="f-ic">🎬</span><div><b>Kino brauzeri</b><small>Film arxa fonda heç vaxt dayanmır</small></div></li>
           <li><span class="f-ic">⏯️</span><div><b>Hər ikiniz idarə edirsiniz</b><small>Dayandır, irəli çək, 3-2-1</small></div></li>
-          <li><span class="f-ic">🛡️</span><div><b>Reklamsız</b><small>uBlock Origin filtrləri daxildir</small></div></li>
+          <li><span class="f-ic">🛡️</span><div><b>Az reklam</b><small>uBlock Origin filtrləri daxildir</small></div></li>
           <li><span class="f-ic">💞</span><div><b>Yanınızda kimi</b><small>Kamera, çat, reaksiyalar, dürt</small></div></li>
         </ul>
         <div id="recentWrap" class="recent hidden">
@@ -180,7 +180,7 @@
         <div id="stageAvatar" class="stage-avatar hidden">
           <div class="avatar xxl" id="stageAvatarInitial">?</div>
         </div>
-        <span id="stageLabel" class="stage-label hidden"><svg class="i mic-ind hidden" id="stageMicOff"><use href="#i-mic-off"/></svg><span id="stageLabelText">Partner</span></span>
+        <span id="stageLabel" class="stage-label hidden"><svg class="i mic-ind hidden" id="stageMicOff"><use href="#i-mic-off"/></svg><span id="stageLabelText">Partnyor</span></span>
 
         <!-- Kino brauzeri idarəsi (yalnız paylaşan tərəfdə) -->
         <div id="filmBar" class="film-bar chrome hidden">
@@ -220,14 +220,11 @@
         <div id="placeholder" class="placeholder">
           <div class="ph-card">
             <div class="ph-icon"><svg class="i"><use href="#i-film"/></svg></div>
-            <h2 id="phTitle">Partner gözlənilir</h2>
+            <h2 id="phTitle">Partnyor gözlənilir</h2>
             <p id="phText" class="muted">Bu kodu partnyoruna göndər:</p>
             <button id="phCode" class="code-chip" type="button" title="Kopyala">
               <span id="phCodeText">—</span>
               <svg class="i"><use href="#i-copy"/></svg>
-            </button>
-            <button id="phShare" class="btn primary hidden" type="button">
-              <svg class="i"><use href="#i-share"/></svg> Ekranı paylaş
             </button>
           </div>
         </div>
@@ -251,7 +248,7 @@
         <div id="status" class="status" role="status" aria-live="polite"><i class="dot"></i><span id="statusText">Bağlanır…</span></div>
         <div class="tb-right">
           <div class="pop-wrap">
-            <button id="qualityBtn" class="chip quality" type="button" aria-expanded="false" aria-controls="qualityPop" title="Bağlantı keyfiyyəti">
+            <button id="qualityBtn" class="chip quality" type="button" aria-expanded="false" aria-controls="qualityPop" title="Bağlantı keyfiyyəti" aria-label="Bağlantı keyfiyyəti">
               <span class="bars q-none" id="qualityBars"><i></i><i></i><i></i><i></i></span>
               <span id="qualityLabel">—</span>
             </button>
@@ -292,14 +289,14 @@
           <video id="remoteCam" autoplay playsinline muted></video>
           <span class="tile-swap" aria-hidden="true"><svg class="i"><use href="#i-swap"/></svg></span>
           <span class="resize-grip" id="tileGrip" title="Dartıb ölçünü dəyiş" aria-hidden="true"></span>
-          <button class="tile-home" type="button" title="Əvvəlki yerinə qaytar" aria-label="Partnyorun kamerasını əvvəlki yerinə qaytar"><svg class="i"><use href="#i-dock"/></svg></button>
+          <button class="tile-home" type="button" title="Yuxarı zolağa qaytar" aria-label="Partnyorun kamerasını yuxarı zolağa qaytar"><svg class="i"><use href="#i-dock"/></svg></button>
           <div class="avatar" id="remoteAvatar">?</div>
-          <span class="tile-label"><svg class="i mic-ind hidden" id="remoteMicOff"><use href="#i-mic-off"/></svg><span id="remoteLabel">Partner</span></span>
+          <span class="tile-label"><svg class="i mic-ind hidden" id="remoteMicOff"><use href="#i-mic-off"/></svg><span id="remoteLabel">Partnyor</span></span>
         </div>
         <div class="tile" id="localTile" title="Dartıb istədiyin yerə qoy">
           <video id="localCam" autoplay playsinline muted></video>
           <span class="resize-grip" title="Dartıb ölçünü dəyiş" aria-hidden="true"></span>
-          <button class="tile-home" type="button" title="Əvvəlki yerinə qaytar" aria-label="Öz kameranı əvvəlki yerinə qaytar"><svg class="i"><use href="#i-dock"/></svg></button>
+          <button class="tile-home" type="button" title="Yuxarı zolağa qaytar" aria-label="Öz kameranı yuxarı zolağa qaytar"><svg class="i"><use href="#i-dock"/></svg></button>
           <div class="avatar" id="localAvatar">?</div>
           <span class="tile-label"><svg class="i mic-ind hidden" id="localMicOff"><use href="#i-mic-off"/></svg><span>Sən</span></span>
         </div>
@@ -333,7 +330,7 @@
             </button>
             <div id="volPop" class="popover up hidden" role="dialog" aria-label="Səs səviyyəsi">
               <label id="filmVolRow" class="slider"><span>Film</span><input id="volume" type="range" min="0" max="2" step="0.05" value="1" /><output id="volumeOut">100%</output></label>
-              <label class="slider"><span>Partner</span><input id="voiceVolume" type="range" min="0" max="1" step="0.05" value="1" /><output id="voiceOut">100%</output></label>
+              <label class="slider"><span>Partnyor</span><input id="voiceVolume" type="range" min="0" max="1" step="0.05" value="1" /><output id="voiceOut">100%</output></label>
             </div>
           </div>
           <button id="chatBtn" class="ctl" type="button" aria-pressed="false" title="Çat (C)" aria-label="Çat">
@@ -358,11 +355,11 @@
       <div class="chat-head">
         <div class="ch-peer">
           <span id="chatPeerAvatar" class="avatar sm">?</span>
-          <div><b id="chatPeerName">Partner</b><small id="chatPeerStatus">gözlənilir</small></div>
+          <div><b id="chatPeerName">Partnyor</b><small id="chatPeerStatus">gözlənilir</small></div>
         </div>
         <button id="chatClose" class="icon-btn ghost" type="button" aria-label="Çatı bağla"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
-      <ul id="messages" class="messages"></ul>
+      <ul id="messages" class="messages" role="log" aria-live="polite"></ul>
       <div id="typing" class="typing hidden"><span class="dots"><i></i><i></i><i></i></span><span id="typingText">yazır…</span></div>
       <form id="chatForm" class="chat-form">
         <div class="pop-wrap">
@@ -376,7 +373,7 @@
   </section>
 
   <!-- ============ Modallar ============ -->
-  <div id="admit" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="admitTitle">
+  <div id="admit" class="modal hidden" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="admitTitle">
     <div class="modal-card narrow">
       <div class="admit-ic"><svg class="i"><use href="#i-shield"/></svg></div>
       <h2 id="admitTitle"><span id="admitName"></span> qoşulmaq istəyir</h2>
@@ -388,16 +385,16 @@
     </div>
   </div>
 
-  <div id="picker" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+  <div id="picker" class="modal hidden" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
     <div class="modal-card wide">
       <div class="modal-head">
         <h2 id="pickerTitle">Nəyi paylaşmaq istəyirsən?</h2>
         <button id="pickerClose" class="icon-btn ghost" type="button" aria-label="Bağla"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
       <div class="tabs" role="tablist">
-        <button class="tab hidden" type="button" role="tab" data-kind="film" id="filmTab">🎬 Kino brauzeri</button>
-        <button class="tab active" type="button" role="tab" data-kind="window">Pəncərələr</button>
-        <button class="tab" type="button" role="tab" data-kind="screen">Ekranlar</button>
+        <button class="tab hidden" type="button" role="tab" aria-selected="false" data-kind="film" id="filmTab">🎬 Kino brauzeri</button>
+        <button class="tab active" type="button" role="tab" aria-selected="true" data-kind="window">Pəncərələr</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-kind="screen">Ekranlar</button>
       </div>
       <div id="filmPanel" class="film-panel hidden">
         <p class="film-lead"><b>Tövsiyə olunur.</b> Film Synpeer-in içində açılır: arxa fonda heç vaxt dayanmır,
@@ -426,7 +423,7 @@
     </div>
   </div>
 
-  <div id="watchAsk" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="watchAskTitle">
+  <div id="watchAsk" class="modal hidden" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="watchAskTitle">
     <div class="modal-card narrow">
       <h2 id="watchAskTitle">Birgə izləmə</h2>
       <p id="watchAskText"></p>
@@ -438,7 +435,7 @@
     </div>
   </div>
 
-  <div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div id="help" class="modal hidden" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <div class="modal-card narrow">
       <div class="modal-head">
         <h2 id="helpTitle">Klaviatura qısayolları</h2>
@@ -467,7 +464,7 @@
     </div>
   </div>
 
-  <div id="diagPanel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
+  <div id="diagPanel" class="modal hidden" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
     <div class="modal-card wide diag-card">
       <div class="modal-head">
         <h2 id="diagTitle">Diaqnostika</h2>
@@ -499,7 +496,7 @@
     </div>
   </div>
 
-  <div id="diagConsent" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="diagConsentTitle">
+  <div id="diagConsent" class="modal hidden" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="diagConsentTitle">
     <div class="modal-card narrow">
       <div class="modal-head"><h2 id="diagConsentTitle">Diaqnostika sorğusu</h2></div>
       <p id="diagConsentText"></p>
@@ -519,6 +516,7 @@
   <script src="lib/quality-lib.js"></script>
   <script src="lib/sync-lib.js"></script>
   <script src="lib/cams-lib.js"></script>
+  <script src="lib/trust-lib.js"></script>
   <script src="js/core.js"></script>
   <script src="js/look.js"></script>
   <script src="js/local-media.js"></script>

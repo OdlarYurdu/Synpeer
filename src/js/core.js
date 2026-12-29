@@ -14,6 +14,7 @@
 // Təhlükəsizlik:
 //   Qonaq "hello" göndərir → host təsdiqləyir (və ya əvvəlki sessiyadan qalan token avtomatik
 //   tanınır) → "welcome" + token. Təsdiqə qədər heç bir media zəngi qəbul edilmir.
+//   Token özü yox, bağlantıya bağlı sübutu göndərilir; zənglər yalnız çatla eyni sertifikatla qəbul olunur (lib/trust-lib.js).
 //
 // Bağlantılar:
 //   DataConnection     → hello/welcome, çat, reaksiya, kamera/mikrofon vəziyyəti, ekran siqnalları, ping
@@ -81,11 +82,13 @@ const S = {
   localStream: new MediaStream(), micOn: true, camOn: true, hasMicDevice: false,
   screenStream: null, shareStartedAt: 0,
   remoteCam: null, remoteScreen: null, remoteVideoOn: false, remoteMicOn: true,
-  name: '', room: '', peerName: 'Partner',
+  name: '', room: '', peerName: 'Partnyor',
   admitted: false, helloSeen: false, pendingAdmit: false, denied: false,
   retryTimer: null, reconnectTimer: null, connectTimer: null, hbTimer: null,
   lastSeen: 0, retryN: 0, fullTries: 0, failMsgs: 0,
   leaving: false, unread: 0, inRoom: false, retryAt: 0, statusBase: '',
+  peerFp: '', // partnyorun bağlantısının barmaq izi: zənglər yalnız onunla qəbul olunur (calls.js)
+  sigTitle: '', // siqnal yollarının vəziyyəti (status düyməsinin izahı)
   pinCam: false, peerPinned: false, // kamera ↔ film yer dəyişməsi (mən / partnyor)
   filmShare: false, filmKeys: false, film: { open: false }, // Kino brauzeri
 };
@@ -105,7 +108,8 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
 function setIcon(btn, name) {
-  btn.querySelector('use')?.setAttribute('href', `#i-${name}`);
+  const u = btn.querySelector('use'), href = `#i-${name}`;
+  if (u && u.getAttribute('href') !== href) u.setAttribute('href', href);
 }
 function randomHex(bytes) {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -124,8 +128,10 @@ function normRoom(v) {
   return v.trim().toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '')
     .replace(/-+/g, '-').replace(/^-|-$/g, '');
 }
-const cleanName = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 32) || 'Partner';
+const cleanName = (n) => (typeof n === 'string' ? n : '').replace(/\s+/g, ' ').trim().slice(0, 32) || 'Partnyor';
 const initial = (n) => (n || '?').trim().charAt(0).toUpperCase() || '?';
 const tokenKey = () => `wp-token:${S.room}`;
 const getToken = () => { const t = store.get(tokenKey()); return /^[a-f0-9]{32}$/.test(t || '') ? t : null; };
-const setToken = (t) => store.set(tokenKey(), t);
+const setToken = (t, safe = false) => { store.set(tokenKey(), t); store.set(`${tokenKey()}:safe`, safe ? '1' : '0'); };
+// Hər iki tərəf açarı yalnız sübut kimi göndərə bilir: belə açar heç vaxt çılpaq göndərilmir və çılpaq qəbul edilmir
+const tokenSafe = () => store.get(`${tokenKey()}:safe`) === '1';

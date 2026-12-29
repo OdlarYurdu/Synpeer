@@ -28,6 +28,7 @@ function mkVideo(o) { // o: {d, loadMs, seekMs}
     getBoundingClientRect: () => ({ width: 100, height: 100 }),
     addEventListener: (e, f) => (L[e] ||= []).push(f), removeEventListener: (e, f) => { L[e] = (L[e] || []).filter((x) => x !== f); },
     setD(d) { base = 0; bt = T; o.d = d; },
+    load(d) { base = 0; bt = T; paused = true; o.d = d; rs = 0; fire('emptied'); at(300, () => { rs = 4; bt = T; }); }, // həmin pleyerdə başqa film
     setBuf(x) { o.buf = x; }, // yalnız bu saniyəyə qədər yüklənib
     setRs(x) { base = v.currentTime; bt = T; rs = x; }, // bufer bitdi / doldu
   };
@@ -36,19 +37,22 @@ function mkVideo(o) { // o: {d, loadMs, seekMs}
   return v;
 }
 function side(name, off, films) {
-  const cb = {}; const me = { name, link: null, log: [], view: null, films, muted: false, media: null };
+  const cb = {}; const me = { name, slept: 0, link: null, log: [], view: null, films, muted: false, media: null };
   let key = 0;
+  // Electron yeni görünüşün ilk about:blank-ını da keçid kimi bildirir
+  const blank = () => cb.nav({ url: 'about:blank', user: false, inPage: false });
   const nav = (url, user = false) => {
     const pg = { url, key: 'k' + (++key), video: null, on: {}, active: false, found: false };
     me.view = pg; me.muted = true;
     at(100, () => {
       if (me.view !== pg) return;
       cb.nav({ url, user });
+      if (me.redirect?.[url]) { nav(me.redirect[url]); return; } // sayt öz-özünə başqa ünvana keçirir
       const film = me.films[url.replace(/[?&]t=.*/, '')];
       if (!film) return;
       pg.video = mkVideo({ seekMs: 60, loadMs: 300, ...film });
       const ctx = { console, module: undefined, performance: { now: () => T + Number(pg.key.slice(1)) * 1000 }, navigator: { userActivation: { get isActive() { return pg.active; } } },
-        document: { querySelector: () => (pg.ad ? {} : null), querySelectorAll: () => (pg.videos || [pg.video]).filter(Boolean) }, ...timers(),
+        document: { querySelector: () => (pg.ad ? {} : null), querySelectorAll: () => (pg.videos || [pg.video]).filter(Boolean), elementsFromPoint: () => (pg.videos || [pg.video]).filter(Boolean).reverse() }, ...timers(),
         require: () => ({ ipcRenderer: { on: (c, f) => { pg.on[c] = f; }, send: (c, x) => at(1, () => { if (me.view !== pg) return; if (c === 'sync-pong') pg.pong?.(x); if (c === 'sync-side') cb.side(cleanState(x)); if (c === 'sync-act') { me.log.push(['act', T, x]); cb.act(cleanAct(x)); } }) } }) };
       pg.timers = ctx; vm.createContext(ctx); vm.runInContext(src('film-sync.js'), ctx);
       const poll = () => { if (me.view !== pg || !pg.video) return; pg.found = pg.video.readyState > 0; cb.media({ ok: pg.found, d: pg.found ? pg.video.duration : null }); at(1000, poll); };
@@ -56,7 +60,7 @@ function side(name, off, films) {
     });
   };
   const watch = {
-    open: async (url) => { me.log.push(['open', Math.round(T), url]); const had = !!me.view; me.view ||= { url: '' }; at(had ? 1 : 50, () => { if (me.view) nav(url); }); return had ? 'open' : 'attach'; },
+    open: async (url) => { me.log.push(['open', Math.round(T), url]); const had = !!me.view; me.view ||= { url: '' }; if (!had) at(40, () => { if (me.view) blank(); }); at(had ? 1 : 50, () => { if (me.view) nav(url); }); return had ? 'open' : 'attach'; },
     ping: async () => { const pg = me.view; if (!pg?.found) return null; return new Promise((res) => { at(1000, () => res(null)); pg.pong = (r) => res({ key: pg.key, now: r.now }); at(1, () => pg.on['sync-ping'](null, 1)); }); },
     set: async (k, x, free) => { const t = cleanTarget(x); const pg = me.view; if (pg?.key !== k) return false; if (t || free) me.muted = false; at(1, () => pg.on['sync-set'](null, t)); return true; },
     onSide: (f) => { cb.side = f; }, onAct: (f) => { cb.act = f; }, onNav: (f) => { cb.nav = f; }, onInput() {}, onClosed: (f) => { cb.closed = f; }, onBlocked() {}, onEsc() {},
@@ -64,7 +68,7 @@ function side(name, off, films) {
   const els = {}; const el = new Proxy({}, { get: (_, k) => (els[k] ||= { classList: { s: new Set(['hidden']), contains(x) { return this.s.has(x); }, add(x) { this.s.add(x); }, remove(x) { this.s.delete(x); }, toggle(x, on) { if (on) this.s.add(x); else this.s.delete(x); } }, replaceChildren() {}, volume: 1, textContent: '' }) });
   const S = { role: name === 'HOST' ? 'host' : 'guest', admitted: false, peerName: name === 'HOST' ? 'Guest' : 'Host', screenStream: null, remoteScreen: null };
   const ctx = { console, URL, Set, Map, S, el, window: { desktop: { watch, film: { nav: async (a) => { if (a === 'close' && me.view) { me.view = null; at(1, () => cb.closed()); } } } } }, fmtTime: (x) => String(Math.round(x)), document: { createElement: () => ({ setAttribute() {} }) },
-    performance: { now: () => T + off }, Date: { now: () => T }, ...timers(), render() {}, dEvent() {}, setMedia: (m) => { me.media = m; }, wake() {}, osd() {}, cmdLabel: () => '', stopShare() {},
+    performance: { now: () => T + off + me.slept }, Date: { now: () => T }, ...timers(), render() {}, dEvent() {}, setMedia: (m) => { me.media = m; }, wake() {}, osd() {}, cmdLabel: () => '', stopShare() {},
     sys: (m) => me.log.push(['sys', Math.round(T), m]), showModal: (m) => m.classList.remove('hidden'), hideModal: (m) => m.classList.add('hidden'),
     hostOf: (u) => new URL(u).hostname, send: (m) => { const p = me.link; if (!p || !S.admitted || me.lose?.(m)) return; const m2 = JSON.parse(JSON.stringify(m)); if (!m.type.match(/ping|pong|side|info/)) me.log.push(['tx', Math.round(T), m.type, m.T ? `v${m.T.v} ${m.T.hold} play=${m.T.play} pos=${m.T.pos.toFixed(1)}` : m.url || m.a || '']); at(75, () => { if (me.link === p && !me.dead && p.S.admitted) p.x('onSyncMsg')(m2); }); } };
   vm.createContext(ctx); vm.runInContext(src('src/lib/sync-lib.js'), ctx); vm.runInContext(src('src/js/sync.js'), ctx);

@@ -2,6 +2,9 @@
 // Qeydə alınan handler-lər testlərdə birbaşa çağırılır.
 'use strict';
 const Module = require('module');
+const fs = require('fs'), os = require('os'), path = require('path');
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'synpeer-unit-'));
+process.on('exit', () => fs.rmSync(DATA, { recursive: true, force: true }));
 
 const rec = { handle: {}, on: {}, appOn: {}, external: [], sources: [], sent: [] };
 class FakeWin {
@@ -14,7 +17,7 @@ class FakeWin {
 const electron = {
   app: {
     isPackaged: false, userAgentFallback: 'Mozilla/5.0 Chrome/1 Electron/45 synpeer/2.0.0',
-    getPath: () => '/nonexistent', getVersion: () => '0.0.0-test',
+    getPath: () => DATA, getVersion: () => '0.0.0-test',
     on: (ev, fn) => { (rec.appOn[ev] ||= []).push(fn); },
     commandLine: { appendSwitch() {} },
   },
@@ -26,11 +29,12 @@ const electron = {
   BrowserWindow: FakeWin,
   net: {},
 };
+const ghostery = { ElectronBlocker: {}, adsAndTrackingLists: [] }; // test fromLists əlavə edə bilər
 const orig = Module._load;
 Module._load = function load(request, ...rest) {
   if (request === 'electron') return electron;
-  if (request === '@ghostery/adblocker-electron') return { ElectronBlocker: {}, adsAndTrackingLists: [] };
+  if (request === '@ghostery/adblocker-electron') return ghostery;
   return orig.call(this, request, ...rest);
 };
 
-module.exports = { electron, rec, FakeWin };
+module.exports = { electron, rec, FakeWin, ghostery };

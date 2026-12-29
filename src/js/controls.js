@@ -24,7 +24,7 @@ function canIdle() {
 }
 ['mousemove', 'mousedown', 'wheel', 'touchstart', 'keydown'].forEach((ev) =>
   document.addEventListener(ev, wake, { passive: true }));
-for (const node of [el.dock, document.querySelector('.topbar'), el.remoteTile, el.localTile]) {
+for (const node of [el.dock, document.querySelector('.topbar'), el.mediaBar, el.filmBar, el.remoteTile, el.localTile]) {
   // Filmin üstünə qoyulmuş kamera idarə paneli deyil: siçan onun üstündə dayananda düymələr gizlənir
   node.addEventListener('mouseenter', () => { hoverChrome = !node.classList.contains('free'); wake(); });
   node.addEventListener('mouseleave', () => { hoverChrome = false; wake(); });
@@ -38,26 +38,37 @@ document.addEventListener('click', (e) => {
   const btn = e.detail > 0 && S.inRoom ? e.target.closest?.('button') : null;
   if (btn && document.activeElement === btn) btn.blur();
 }, true); // capture: popover düymələri stopPropagation edir
+// Siçanla çəkilən slayder də: sonra basılan oxlar film üçündür. Tab ilə fokuslanan slayder isə oxları özü işlədir
+document.addEventListener('pointerup', (e) => { const t = e.target; if (S.inRoom && t.type === 'range') setTimeout(() => t.blur(), 0); });
+// Esc: açıq pəncərə və ya panel bağlanır (giriş ekranında da)
+function escClose() {
+  const m = openModal();
+  if (m === el.diagPanel) closeDiag();
+  else if (m && m !== el.admit && m !== el.diagConsent && m !== el.watchAsk) hideModal(m);
+  else if (!m && anyPopOpen()) togglePop(null, null, false);
+  else return false;
+  return true;
+}
 document.addEventListener('keydown', (e) => {
-  if (!S.inRoom) return;
+  if (e.key === 'F11') { if (!e.repeat) toggleFullscreen(); e.preventDefault(); return; }
+  if (!S.inRoom) { if (e.key === 'Escape') escClose(); return; }
   const t = e.target;
   // Film klaviaturanı "tutubsa" — düymələr filmə gedir (Space = pauza, oxlar = irəli/geri və s.)
   if (S.filmKeys && filmCtl() && !isTyping(t) && !openModal()) {
     forwardKey(e, 'keyDown');
+    if (e.key === 'Escape') { forwardKey(e, 'keyUp'); setFilmKeys(false); } // sayt da görür (öz panelini bağlayır), klaviatura isə tətbiqə qayıdır
     e.preventDefault();
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') {
-    const m = openModal();
-    if (m === el.diagPanel) { closeDiag(); return; }
-    if (m && m !== el.admit && m !== el.diagConsent && m !== el.watchAsk) { hideModal(m); return; }
-    if (anyPopOpen()) { togglePop(null, null, false); return; }
-    if (t?.tagName === 'INPUT') t.blur();
+    if (!escClose() && t?.tagName === 'INPUT') t.blur();
     return;
   }
-  if (isTyping(t)) return; // səs slayderi fokusda olsa da qısayollar işləyir
-  if (openModal()) return;
+  if (isTyping(t) || openModal()) return;
+  // Tab ilə seçilmiş düymə/slayder öz düymələrini özü işlədir (siçanla basılan fokusda qalmır)
+  const own = t?.matches?.(':focus-visible') && (t.type === 'range' ? /^Arrow/.test(e.code) : t.matches('button, input, [role="button"]') && (e.code === 'Space' || e.key === 'Enter'));
+  if (own) return;
   if (mediaVisible() && !e.shiftKey && (e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
     if (t?.tagName === 'BUTTON' && e.code === 'Space') t.blur(); // fokusdakı düymə ikinci dəfə basılmasın
     if (e.code === 'Space') mediaCmd('toggle');

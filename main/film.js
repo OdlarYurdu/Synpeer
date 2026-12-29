@@ -35,8 +35,8 @@ function filmFitSize() {
   return { width, height: (width / 16) * 9 };
 }
 // Tutulan sayt "tam ekran"a keçəndə Chromium səhifəni tutmanın istədiyi ölçüyə (1920×1080 DIP, ekrana sığan qədər) açır:
-// 250% miqyasda bu, 3840×2160 real pikseldir — videokart 4 dəfə artıq çəkir və video donur. Ölçünü BİRİNCİ tutma təyin
-// etdiyi üçün pəncərə əvvəlcə bu ölçüdə kiçik "tutucu" açır (bax: share.js filmHoldStart). null — miqyas yoxdur, lazım deyil.
+// 200% miqyasda bu, 3840×2160 real pikseldir (250%-də 4800×2700) — videokart 4–6 dəfə artıq çəkir və video donur.
+// Ölçünü BİRİNCİ tutma təyin etdiyi üçün pəncərə əvvəlcə bu ölçüdə kiçik "tutucu" açır (bax: share.js filmHoldStart). null — miqyas yoxdur, lazım deyil.
 // Bu ölçü paylaşım bitənə qədər dəyişmir, Kino isə başqa monitora keçə bilər: ona görə ən kiçik miqyas götürülür (250% + 100%
 // monitorlarda tutucu açılmır, yoxsa 100%-lik monitorda tam ekran 640×360 çəkilərdi).
 const minScale = () => { try { return Math.min(...screen.getAllDisplays().map((d) => d.scaleFactor)); } catch { return 1; } };
@@ -331,8 +331,17 @@ function wireSite(wc) {
   }
   // Diaqnostika: yalnız domen yazılır
   wc.on('did-navigate', (_e, url) => diag.log('K', 'səhifə:', diag.hostOf(url)));
-  wc.on('did-fail-load', (_e, code, desc, url, isMain) => { if (isMain && code !== -3) diag.log('K', 'yüklənmədi:', code, desc, diag.hostOf(url)); });
-  wc.on('render-process-gone', (_e, d) => diag.log('K', 'səhifə prosesi düşdü:', d?.reason, d?.exitCode));
+  wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
+    if (!isMain || code === -3) return; // -3: keçid ləğv edilib
+    diag.log('K', 'yüklənmədi:', code, desc, diag.hostOf(url));
+    toWin('film-heal', { phase: 'load-fail', code, host: diag.hostOf(url) });
+  });
+  wc.on('render-process-gone', (_e, d) => {
+    diag.log('K', 'səhifə prosesi düşdü:', d?.reason, d?.exitCode);
+    if (d?.reason === 'clean-exit' || S.quitting) return;
+    // Hadisənin içindən yenidən yükləmək Electron-u çökdürə bilər
+    setImmediate(() => { if (filmAlive() && S.film.webContents === wc) media.healRecover('crash'); });
+  });
   wc.on('unresponsive', () => diag.log('K', 'səhifə cavab vermir'));
   wc.on('responsive', () => diag.log('K', 'səhifə yenə cavab verir'));
   wc.on('enter-html-full-screen', () => diag.log('K', 'tam ekran', S.film?.getContentSize()));
@@ -421,8 +430,10 @@ async function open(url, hd) {
   if (S.filmView && typeof hd === 'boolean') nav('close'); // paylaşım üçün Kino ayrıca pəncərədə açılmalıdır
   if (typeof hd === 'boolean') { filmQ = hd ? 1080 : 900; if (!filmAlive() || !S.film.isVisible() || filmParked) fitFilm(); }
   const view = S.filmView && S.film;
+  const page = S.page;
   await adblock.whenReady(5000); // ilk açılışda filtrlər hələ yüklənirsə, qısa gözlə
   if (view && S.film !== view) return; // gözləyərkən görünüş bağlanıb: gizli pəncərə açılmasın
+  if (page !== S.page || !winAlive()) return; // gözləyərkən tətbiq səhifəsi yenilənib: Kino-nu idarə edən yoxdur
   S.filmFrom = url;
   ensureFilm().webContents.loadURL(url).catch(() => {}); // yükləmə xətası (məs. offline) — state ilə görünür
   sendFilmState();
@@ -441,7 +452,8 @@ function nav(action) {
 }
 function setAdblock(on) {
   adblock.setEnabled(on);
-  if (filmAlive()) S.film.webContents.reloadIgnoringCache(); // dəyişiklik dərhal görünsün (keşdəki reklam faylları da)
+  // Dəyişiklik dərhal görünsün (keşdəki reklam faylları da), film isə qaldığı yerdən davam etsin
+  if (filmAlive()) media.smartReload({ ignoreCache: true });
   return adblock.state();
 }
 function diagInfo() {

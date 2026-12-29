@@ -7,6 +7,14 @@
 const AUDIO_C = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO_C = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
 
+// Cihaz niyə açılmadı: istifadəçiyə nə etməli olduğu deyilir
+const mediaErr = { audio: '', video: '' };
+function deviceError(kind) {
+  const e = mediaErr[kind], cam = kind === 'video', what = cam ? 'Kamera' : 'Mikrofon';
+  if (e === 'NotAllowedError') return `${what} üçün icazə yoxdur — Windows Parametrləri → Məxfilik → ${what}`;
+  if (e === 'NotReadableError' || e === 'AbortError') return `${what} açılmır — başqa proqram istifadə edir`;
+  return `${what} tapılmadı`;
+}
 async function acquire(audio, video) {
   const md = navigator.mediaDevices;
   if (!md?.getUserMedia || (!audio && !video)) return null;
@@ -19,8 +27,13 @@ async function acquire(audio, video) {
       const v = s.getVideoTracks()[0];
       dEvent('media-acquired', { ms: Math.round(performance.now() - t0), audio: !!s.getAudioTracks().length, video: !!v, settings: v ? (({ width, height, frameRate }) => ({ width, height, frameRate }))(v.getSettings()) : undefined });
       if (v) S.camInitMs = Math.round(performance.now() - t0);
+      if (c.audio) mediaErr.audio = '';
+      if (c.video) mediaErr.video = '';
       return s;
-    } catch (e) { console.warn('getUserMedia', c, e.name); dEvent('media-error', { name: e.name, audio: !!c.audio, video: !!c.video }); }
+    } catch (e) {
+      if (c.audio) mediaErr.audio = e.name;
+      if (c.video) mediaErr.video = e.name;
+      console.warn('getUserMedia', c, e.name); dEvent('media-error', { name: e.name, audio: !!c.audio, video: !!c.video }); }
   }
   return null;
 }

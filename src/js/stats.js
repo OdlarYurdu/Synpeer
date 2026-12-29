@@ -86,7 +86,7 @@ function setQuality(q) {
     ['Ping', q.rtt != null ? `${q.rtt} ms` : '—'],
     [q.dir === 'out' ? 'Göndərilir' : 'Qəbul edilir', q.w ? `${q.w}×${q.h}${q.fps ? ` · ${Math.round(q.fps)} fps` : ''}` : '—'],
     ['Bitrate', q.kbps != null ? (q.kbps >= 1000 ? `${(q.kbps / 1000).toFixed(1)} Mbps` : `${Math.round(q.kbps)} kbps`) : '—'],
-  ] : [['Vəziyyət', 'Partner bağlı deyil']];
+  ] : [['Vəziyyət', 'Partnyor bağlı deyil']];
   if (q?.loss != null) rows.push(['Paket itkisi', `${q.loss.toFixed(1)}%`]);
   if (q?.codec) rows.push(['Kodek', q.codec]);
   if (q?.limit) rows.push(['Məhdudiyyət', { bandwidth: 'İnternet sürəti', cpu: 'Prosessor', network: 'İnternet sürəti', capture: 'Videokart', receiver: 'Partnyorun kompüteri', other: 'Digər' }[q.limit] || q.limit]);

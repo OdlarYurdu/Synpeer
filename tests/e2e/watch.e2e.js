@@ -193,8 +193,8 @@ async function gap(A, B, ms = 2000) {
     const c = await A.win.evaluate(() => { const r = el.remoteTile.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 30 }; });
     await A.win.mouse.move(c.x, c.y); await A.win.mouse.down(); await A.win.mouse.move(400, 250, { steps: 5 }); await A.win.mouse.move(150, 400, { steps: 5 }); await A.win.mouse.up();
     await Z(300);
-    const r = await A.win.evaluate(() => { const t = el.remoteTile.getBoundingClientRect(), v = el.watchView.getBoundingClientRect(), e = document.elementFromPoint(t.left + 40, t.top + 40); return { on: el.remoteTile.contains(e), in: t.top >= v.top && t.bottom <= v.bottom, x: t.left, busy: Cams.busy }; });
-    ok(r.on && r.in && r.x < 160 && r.busy === null, 'Kamera saytın (webview) üstünə daşınır');
+    const r = await A.win.evaluate(() => { const t = el.remoteTile.getBoundingClientRect(), v = el.watchView.getBoundingClientRect(), e = document.elementFromPoint(t.left + 40, t.top + 40); return { on: el.remoteTile.contains(e) || (e?.id || e?.className || e?.tagName), in: t.top >= v.top && t.bottom <= v.bottom, x: t.left, busy: Cams.busy }; });
+    ok(r.on === true && r.in && r.x < 160 && r.busy === null, `Kamera saytın (webview) üstünə daşınır ${JSON.stringify(r)}`);
     await A.win.screenshot({ path: `${OUT}/v216-watch-cam.png` });
     await A.win.evaluate(() => el.remoteTile.querySelector('.tile-home').click());
   });

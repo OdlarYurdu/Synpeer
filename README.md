@@ -33,7 +33,7 @@
 - 🔄 **Video ilişəndə**: YouTube "Something went wrong" desə və ya video donsa, səhifə bir neçə saniyəyə özü yenilənir və film eyni saniyədən davam edir. Ünvan panelindəki 🔄 düyməsi də eyni işi görür. YouTube 4K seçsə, 1080p-yə endirilir (daha az RAM, daha az xəta).
 - 🎚️ **Axıcı görüntü**: kompüter və ya internet çatdırmayanda ölçü özü kiçilir, düzələndə geri qalxır.
 - 🔑 **Google girişi**: Kino brauzerində YouTube hesabına daxil olmaq olar (eksperimental).
-- 📹 **Kameralar** yuxarıda görünür. Siçanla dartıb filmin üstündə istədiyin yerə qoy, küncündən dartıb böyüt; ↩ düyməsi əvvəlki yerinə qaytarır. Hərə öz ekranını düzür. Kameraya klik etsən, film ilə yerini dəyişir.
+- 📹 **Kameralar** yuxarıda görünür. Siçanla dartıb filmin üstündə istədiyin yerə qoy, küncündən dartıb böyüt; ↩ düyməsi yuxarı zolağa qaytarır. Hərə öz ekranını düzür. Kameraya klik etsən, film ilə yerini dəyişir.
 - 🔊 **Səs**: pleyer panelindəki slayder filmin səsini yalnız səndə dəyişir, 200 %-ə qədər qaldırır (Birgə izləmədə 100 %-ə qədər).
 - 💬 **Çat**: mesajlar film üstündə görünür. Orada "yazır…", ✓✓, emoji, reaksiyalar, 🎉 konfeti, 💕 ürək yağışı var.
 - 🎨 **Mövzular və avatar** üçün 🎚️ düyməsini bas.
@@ -46,14 +46,16 @@
 |---|---|
 | `Space` / `←` `→` | Oynat/dayandır · 10 san geri/irəli |
 | `↑` `↓` | Filmin səsi (yalnız səndə) |
-| `F` | Tam ekran |
+| `F` / `F11` | Tam ekran |
+| `S` | Ekran paylaşımını başlat/dayandır |
 | `M` / `V` | Mikrofon / kamera |
 | `C` / `Enter` | Çat / film üstündə tez mesaj |
-| `1`–`9`, `0` | Reaksiyalar, konfeti, ürəklər |
+| `1`–`8`, `9`, `0` | Reaksiyalar, konfeti, ürəklər |
+| `R` / `D` / `N` | Reaksiya paneli / partnyoru dürt / tətbiqin səsləri |
 | `P` / `K` | Kamera ⇄ film / kameraları gizlət |
 | `?` | Bütün qısayollar |
 
-> Filmə klik etmisənsə, düymələr filmə gedir. Qısayollardan istifadə etmək üçün əvvəl kənara klik et (Birgə izləmədə `Esc` də olar).
+> Filmə klik etmisənsə, düymələr filmə gedir. Qısayollardan istifadə etmək üçün əvvəl kənara klik et və ya `Esc` bas.
 
 ## 🆘 Problem olanda
 
@@ -61,7 +63,7 @@
 - **Partnyor öz səsini əks-səda kimi eşidir**: paylaşan tərəf qulaqlıq taxsın.
 - **Netflix, Disney+ və ya Prime qara ekran göstərir**: bu, həmin xidmətlərin qorumasıdır (DRM), işləməyəcək.
 - **Aşağı FPS**: ⚙️ → **Diaqnostika paneli** → **Nəticə** film oynayanda zəif yeri göstərir. **Sürət testi** kompüterin gücünü partnyorsuz ölçür.
-- **Başqa problem / donma**: ⚙️ → **Diaqnostika paneli** → problem baş verən zaman **Partnyordan da al**, sonra **TXT saxla** və faylı göndər. Hesabatda GPU, FPS (tutma → kodlama → şəbəkə → dekod → ekran), şəbəkə və YouTube pleyeri var; çat mesajları, otaq kodu, IP və sayt ünvanları olmur.
+- **Başqa problem / donma**: ⚙️ → **Diaqnostika paneli** → problem baş verən zaman **Partnyordan da al**, sonra **TXT saxla** və faylı göndər. Hesabatda GPU, FPS (tutma → kodlama → şəbəkə → dekod → ekran), şəbəkə və YouTube pleyeri var; çat mesajları, otaq kodu, IP və tam ünvanlar olmur (yalnız saytın adı qalır, məs. `youtube.com`).
 
 ## 📄 Texniki məlumat
 

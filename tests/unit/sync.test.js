@@ -114,7 +114,7 @@ test('ünvan: eyni YouTube videosu eyni açardır; təhlükəli ünvanlar rədd 
   assert.strictEqual(L.videoUrl('https://film.example/a?x=1#t=5'), 'https://film.example/a?x=1');
 });
 test('partnyordan gələn məlumat təmizlənir', () => {
-  const T = { v: 3, url: 'https://film.example/a', d: 100, play: true, hold: null, pos: 5, at: 1000 };
+  const T = { v: 3, url: 'https://film.example/a', d: 100, play: true, hold: null, no: null, pos: 5, at: 1000 };
   assert.deepStrictEqual(L.cleanLine({ ...T, evil: 1 }), T);
   for (const bad of [null, 5, {}, { ...T, v: 1.5 }, { ...T, url: 'file:///x' }, { ...T, hold: 'x' }, { ...T, pos: -1 }, { ...T, pos: NaN }, { ...T, at: 'x' }]) assert.strictEqual(L.cleanLine(bad), null);
   assert.strictEqual(L.cleanSide({ v: 'x' }), null);
@@ -126,18 +126,26 @@ test('ictimai ünvan: IP, kompüterin özü və ev şəbəkəsinin adları yox',
   for (const u of ['http://localhost/', 'http://127.0.0.1/', 'http://0x7f.1/', 'http://2130706433/', 'http://[::1]/', 'http://192.168.0.1/', 'http://nas/', 'http://tv.local/', 'http://r.lan/', 'http://x.localdomain/', 'http://fritz.box/', 'http://a.fritz.box/', 'http://x.home.arpa/', 'http://a.internal/', 'pis']) assert.ok(!L.publicUrl(u), u);
 });
 test('partnyordan gələn xətt: yalnız düzgün tiplər; naməlum uzunluq 0 sayılır', () => {
-  const good = { v: 3, url: 'https://film.example/a', d: 100, play: true, hold: null, pos: 5, at: 1 };
+  const good = { v: 3, url: 'https://film.example/a', d: 100, play: true, hold: null, no: null, pos: 5, at: 1 };
   assert.deepStrictEqual(L.cleanLine({ ...good, evil: 1 }), good);
   for (const bad of [{ pos: '5' }, { pos: -1 }, { pos: 1e9 }, { pos: null }, { at: '1' }, { v: 1.5 }, { hold: 'x' }, { url: 'file:///etc' }]) assert.strictEqual(L.cleanLine({ ...good, ...bad }), null, JSON.stringify(bad));
   for (const d of ['100', -1, NaN, null, 1e9]) assert.strictEqual(L.cleanLine({ ...good, d }).d, 0);
   assert.strictEqual(L.cleanLine({ ...good, play: 'true' }).play, false);
+  assert.strictEqual(L.cleanLine({ ...good, no: 'guest' }).no, 'guest');
+  assert.strictEqual(L.cleanLine({ ...good, no: '<b>' }).no, null);
 });
 test('hazırlıq: qısa nüsxədə son kadr da "göstərilən yer"dir; xəttə çatan tərəf tanınır', () => {
   const T = { v: 1, url: 'u', d: 100, play: true, hold: 'seek', pos: 99, at: 0 };
   const s = { v: 1, t: 95.9, d: 96, rs: 4, ahead: 0.1, ad: false, busy: false, at: 0 };
   assert.ok(L.ready(s, T, 0));
   assert.ok(!L.ready({ ...s, d: 100 }, T, 0));
-  const R = { ...T, hold: null, pos: 50 }, c = { ...s, t: 60.5, at: 10000 };
+  const R = { ...T, hold: null, pos: 50 }, c = { ...s, t: 60.5, e: 0.5, at: 10000 };
   assert.ok(L.caught(c, R, 10000));
-  for (const bad of [{ t: 58 }, { rs: 2 }, { ad: true }, { v: 0 }, { busy: true }, { at: 1000 }]) assert.ok(!L.caught({ ...c, ...bad }, R, 10000), JSON.stringify(bad));
+  for (const bad of [{ t: 58 }, { rs: 2 }, { ad: true }, { v: 0 }, { busy: true }, { at: 1000 }, { e: null }]) assert.ok(!L.caught({ ...c, ...bad }, R, 10000), JSON.stringify(bad));
+});
+test('növbəti seriya yalnız seriyanın nömrəsindən tanınır', () => {
+  const u = (x) => `https://film.example${x}`;
+  for (const [a, b] of [['/seriya-1', '/seriya-2'], ['/s1/e9', '/s1/e10'], ['/serial/1-bolum', '/serial/2-bolum'], ['/x?ep=1', '/x?ep=2'], ['/adventures-1', '/adventures-2'], ['/heartstart-1', '/heartstart-2'], ['/x?season=1&episode=9', '/x?season=2&episode=1']]) assert.ok(L.episode(u(a), u(b)), `${a} → ${b}`);
+  for (const [a, b] of [['/x', '/x'], ['/x?server=1', '/x?server=2'], ['/x?quality=720', '/x?quality=1080'], ['/x/player-1', '/x/player-2'], ['/x/720p', '/x/1080p'], ['/a', '/b'], ['/x?ep=1', '/x'], ['/x?ep=1&dub=1', '/x?ep=2&dub=2']]) assert.ok(!L.episode(u(a), u(b)), `${a} → ${b}`);
+  assert.ok(!L.episode('', null));
 });

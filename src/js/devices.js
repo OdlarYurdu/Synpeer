@@ -8,12 +8,18 @@ function applyMicEnabled() {
   S.localStream.getAudioTracks().forEach((t) => { if (!SYNTH.has(t)) t.enabled = S.micOn; });
 }
 
+// Açılmayan cihaz: otaqda çatda, giriş ekranında formanın altında
+function deviceNote(kind) {
+  if (S.inRoom) sys(`${deviceError(kind)}.`, 'warn');
+  else el.lobbyError.textContent = deviceError(kind);
+}
+
 async function toggleMic() {
   if (!S.hasMicDevice) {
     // Mikrofon yox idi — yenidən cəhd et (məs. sonradan qoşulub)
     const s = await acquire(true, false);
     const t = s?.getAudioTracks()[0];
-    if (!t) { if (S.inRoom) sys('Mikrofon tapılmadı.', 'warn'); return; }
+    if (!t) { deviceNote('audio'); return; }
     S.hasMicDevice = true;
     S.micOn = true;
     swapLocalTrack('audio', t);
@@ -32,6 +38,8 @@ let camBusy = false;
 async function toggleCam() {
   if (camBusy) return;
   camBusy = true;
+  S.camFailed = false;
+  if (!S.inRoom) el.lobbyError.textContent = '';
   try {
     if (S.camOn) {
       // Kameranı həqiqətən söndür (LED də sönür), zəngə qara kadr gedir
@@ -41,7 +49,7 @@ async function toggleCam() {
     } else {
       const s = await acquire(false, true);
       const t = s?.getVideoTracks()[0];
-      if (!t) { if (S.inRoom) sys('Kamera tapılmadı.', 'warn'); S.camOn = false; renderPreview(); return; }
+      if (!t) { S.camOn = false; S.camFailed = true; deviceNote('video'); renderPreview(); return; }
       S.camOn = true;
       swapLocalTrack('video', t);
     }

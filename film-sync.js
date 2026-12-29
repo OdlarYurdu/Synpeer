@@ -37,6 +37,8 @@ let actTimer = null, seekFrom = null;
 let refused = 0;
 let jumps = 0; // bir əmrdə dayanmış videonu yerinə qaytarma cəhdləri (sarına bilməyən yayımda sonsuz dövr olmasın)
 let vol = null; // tətbiqin səs slayderi; yalnız dəyişəndə tətbiq olunur
+let others = []; // səhifədəki digər videolar
+let source = 0; // pleyerin yüklədiyi videonun sıra nömrəsi (eyni uzunluqlu növbəti seriya bundan bilinir)
 
 const now = () => performance.now();
 const own = (ms = 600) => { ownUntil = now() + ms; };
@@ -49,8 +51,26 @@ const differs = (d, x) => Math.abs(d - x) > Math.max(5, x * 0.02);
 const COPY = { min: 600, share: 0.3, firstMs: 5000, laterMs: 20000 };
 let base = 0; // bu səhifədəki filmin uzunluğu (0 — hələ bilinmir)
 let odd = null; // başqa uzunluqlu video: { d, at }
+const YT_AD = '.html5-video-player.ad-showing';
+// Reklam filmin üstündə ayrıca videoda gedir: filmin çox hissəsini örtən, oynayan, qısa video. Fon videosu (loop, görünməyən və ya
+// filmin altındakı) reklam deyil
+function coverAd() {
+  if (!T?.d || !video || !others.length) return false;
+  const f = video.getBoundingClientRect(), area = f.width * f.height;
+  if (!(area > 0)) return false;
+  const stack = document.elementsFromPoint((f.left + f.right) / 2, (f.top + f.bottom) / 2), own = stack.indexOf(video);
+  return others.some((x) => {
+    if (x.isConnected === false || x.paused || x.ended || !(x.readyState > 1) || !Number.isFinite(x.duration) || !differs(x.duration, T.d) || x.duration > 600 || x.loop) return false;
+    if (x.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+    const at = stack.indexOf(x);
+    if (at < 0 || (own >= 0 && own < at)) return false;
+    const r = x.getBoundingClientRect();
+    const w = Math.min(f.right, r.right) - Math.max(f.left, r.left), h = Math.min(f.bottom, r.bottom) - Math.max(f.top, r.top);
+    return w > 0 && h > 0 && w * h > area * 0.6;
+  });
+}
 function adOn() {
-  if (document.querySelector('.html5-video-player.ad-showing')) return true;
+  if (document.querySelector(YT_AD) || coverAd()) return true;
   const d = video?.duration;
   if (!T?.d || !Number.isFinite(d)) return false;
   if (!differs(d, T.d)) { base = T.d; odd = null; return false; }
@@ -82,9 +102,11 @@ function findVideo() {
     const a = Math.max(0, r.width) * Math.max(0, r.height);
     if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
   }
+  others = vids.filter((x) => x !== (v || video));
   if (v === video || !v) return;
   if (video) dropVideo();
   video = v;
+  source++;
   refused = jumps = 0;
   if (vol !== null) v.volume = vol;
   if (T && v.preload !== 'auto') v.preload = 'auto'; // başlamamış video da yüklənsin, yoxsa "hazır" olmaz
@@ -119,7 +141,13 @@ function tick() {
   if (!T) return;
   findVideo();
   if (!video) return;
-  if (adOn()) { adAt = now(); setRate(1); if (video.paused) { own(); video.play().catch(() => {}); } return; } // reklama toxunulmur, o biri tərəf gözləyir
+  if (adOn()) { // reklama toxunulmur, o biri tərəf gözləyir
+    adAt = now();
+    setRate(1);
+    if (coverAd()) { if (!video.paused) pause(); } // film reklamın altında görünmədən getməsin
+    else if (video.paused) { own(); video.play().catch(() => {}); }
+    return;
+  }
   if (userBusy()) return;
   if (!running()) {
     setRate(1);
@@ -170,6 +198,7 @@ function act() {
   }, seekFrom !== null ? 250 : 120);
 }
 const HOOKS = [
+  ['emptied', () => { source++; }],
   ['pause', () => { if (T && byUser() && !video.ended) act(); }],
   ['play', () => { if (T && byUser()) act(); }],
   ['seeking', () => { if (T && byUser()) { seekFrom ??= video.currentTime; act(); } }],
@@ -178,14 +207,14 @@ const HOOKS = [
 function side() {
   if (!T) return;
   const v = video;
-  if (!v) { ipcRenderer.send('sync-side', { v: T.v, t: 0, d: 0, rs: 0, ahead: 0, ad: adOn(), area: 0 }); return; }
+  if (!v) { ipcRenderer.send('sync-side', { v: T.v, t: 0, d: 0, rs: 0, ahead: 0, ad: adOn(), area: 0, n: source }); return; }
   let ahead = 0;
   for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime;
   const r = v.getBoundingClientRect();
   const live = running() && !v.paused && !v.seeking && now() > T.at + 50;
   ipcRenderer.send('sync-side', {
     v: T.v, t: v.currentTime, d: Number.isFinite(v.duration) ? v.duration : 0, rs: v.seeking ? 0 : v.readyState, ahead, ad: adOn(), busy: userBusy(),
-    e: live ? v.currentTime - want() : null, rate: v.playbackRate, area: Math.round(r.width * r.height),
+    e: live ? v.currentTime - want() : null, rate: v.playbackRate, area: Math.round(r.width * r.height), n: source,
   });
 }
 

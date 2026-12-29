@@ -73,14 +73,31 @@ async function reportGpu() {
 const preferH264Sdp = (sdp) => (preferH264 ? QualityLib.h264First(sdp, h264Hw) : sdp);
 const screenSdpOut = (sdp) => preferH264Sdp(screenSdp(sdp));
 
+// Zəngi göndərənin adı (peer) saxta ola bilər: otaq kodunu bilən adam ehtiyat kanala istənilən adla yazır. Barmaq izi isə
+// partnyorun çat bağlantısındakı ilə eyni olmalıdır. Köhnə Synpeer-də (peerFp boşdur) bu yoxlama mümkün deyil
+const callTrusted = (sdp) => !S.peerFp || TrustLib.samePrint(sdp, S.peerFp);
+function guardCall(call) {
+  const pc = call.peerConnection;
+  if (!pc || !S.peerFp) return;
+  const check = () => {
+    if (!pc.remoteDescription || !S.peerFp || callTrusted(pc.remoteDescription.sdp)) return;
+    dEvent('call-foreign', { out: true });
+    call.close();
+  };
+  pc.addEventListener('signalingstatechange', check);
+  check();
+}
+
 function onIncomingCall(call) {
   if (!S.conn || call.peer !== S.conn.peer || !S.admitted) return call.close(); // yalnız təsdiqlənmiş partnyordan
+  if (!callTrusted(call.options?._payload?.sdp?.sdp)) { dEvent('call-foreign'); return call.close(); }
   const kind = call.metadata?.kind;
 
   if (kind === 'screen') {
     syncClose(true, true); // partnyor ekranını paylaşır
     if (S.screenStream) {
-      if (!yieldShareTo()) return call.close(); // eyni anda paylaşma — host qalib
+      // Eyni anda paylaşma — host qalib. Bağlanan zəngdən qonağın xəbəri olmur: bildirilməsə, o, heç kimə paylaşmağa davam edərdi
+      if (!yieldShareTo()) { send({ type: 'screen-start' }); return call.close(); }
       stopShare();
     }
     if (S.screenIn) { const old = S.screenIn; S.screenIn = null; old.close(); }
@@ -98,6 +115,7 @@ function onIncomingCall(call) {
     });
     call.on('error', (e) => console.warn('screen in:', e));
     call.answer(undefined, { sdpTransform: screenSdp });
+    guardCall(call);
     dEvent('screen-in-start');
     sys(`${S.peerName} ekranını paylaşır 🎬`);
   } else {
@@ -105,6 +123,7 @@ function onIncomingCall(call) {
     S.camCall = call;
     wireCam(call);
     call.answer(S.localStream);
+    guardCall(call);
     hookCamPc(call);
   }
 }
@@ -115,14 +134,21 @@ function signalDown(again) {
   setTimeout(again, 2000);
   return true;
 }
+// Siqnal mesajı yolda itə bilər: belə zəng nə qurulur, nə də bağlanır — bu müddətdən sonra yenidən zəng edilir
+const CALL_WAIT_MS = 30000;
+function callTimeout(call, again) {
+  setTimeout(() => { if (call.peerConnection && call.peerConnection.connectionState !== 'connected') again(); }, CALL_WAIT_MS);
+}
 function callCam() {
   if (!S.peer || !S.conn?.open || !S.admitted || S.leaving) return;
   if (signalDown(() => { if (!S.camCall) callCam(); })) return;
   // Kamera da aparat kodlayıcısı ilə (varsa): zəif kompüter filmi açarkən öz kamerasını prosessorda kodlamasın
   const call = S.peer.call(S.conn.peer, S.localStream, { metadata: { kind: 'cam' }, sdpTransform: preferH264Sdp });
   S.camCall = call;
+  guardCall(call);
   wireCam(call);
   hookCamPc(call);
+  callTimeout(call, () => { if (S.camCall !== call) return; S.camCall = null; call.close(); callCam(); });
 }
 
 function hookCamPc(call) {
@@ -178,6 +204,17 @@ function wireCam(call) {
   call.on('error', (e) => console.warn('cam call:', e));
 }
 
+// Ekran zəngi alınmadı: yenidən zəng, dalbadal alınmayanda isə istifadəçiyə səbəb və getdikcə seyrək cəhd
+let screenFails = 0;
+function screenAgain() {
+  if (!S.screenStream || !S.conn?.open) return;
+  if (++screenFails === 3) sys(`⚠️ Görüntü hələ ${S.peerName} tərəfə çatmır — şəbəkə (VPN, firewall) video bağlantısını buraxmır. Cəhd davam edir…`, 'warn');
+  dEvent('screen-retry', { n: screenFails });
+  setTimeout(() => {
+    if (!S.screenOut && S.screenStream && S.conn?.open && S.admitted && !S.leaving) callScreen();
+  }, Math.min(15000, 1500 * 2 ** Math.max(0, screenFails - 3)));
+}
+
 function callScreen() {
   if (!S.peer || !S.conn?.open || !S.admitted || !S.screenStream || S.leaving) return;
   if (signalDown(() => { if (!S.screenOut) callScreen(); })) return;
@@ -188,14 +225,13 @@ function callScreen() {
   call.on('close', () => {
     if (S.screenOut !== call) return;
     S.screenOut = null;
-    // Yalnız bu zəng düşübsə (ICE), paylaşım davam edirsə yenidən zəng et
-    setTimeout(() => {
-      if (!S.screenOut && S.screenStream && S.conn?.open && S.admitted && !S.leaving) callScreen();
-    }, 1500);
+    screenAgain(); // yalnız bu zəng düşübsə (ICE) və paylaşım davam edirsə
   });
+  guardCall(call);
+  callTimeout(call, () => { if (S.screenOut !== call) return; S.screenOut = null; call.close(); screenAgain(); });
   call.on('error', (e) => console.warn('screen out:', e));
   const pc = call.peerConnection;
   pc?.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'connected') qualityStart(pc);
+    if (pc.connectionState === 'connected') { screenFails = 0; qualityStart(pc); }
   });
 }

@@ -502,3 +502,13 @@ test('wlanWhy: icazə xətası "bağlı deyil" kimi göstərilmir', () => {
   assert.match(w('    Name : Wi-Fi\n    GUID : 01234567-89ab-cdef-0123-456789abcdef\n    State : disconnected').why, /bağlı deyil/);
   assert.strictEqual(w('Naməlum mətn').na, 'failed');
 });
+test('cihaz adı: sahibinin adı hesabata düşmür, adi cihazın adı qalır', () => {
+  for (const [label, want] of [
+    ["Headset (Ayan's AirPods Pro Hands-Free AG Audio)", 'AirPods Pro'], ['Ayan iPhone Camera', 'iPhone'], ['Mikrofon (Ayanın Galaxy Buds2 Pro)', 'Galaxy Buds2 Pro'],
+    ['Headset (Ayan WH Hands-Free)', 'Bluetooth cihazı'], ["Ayan's Phone (Windows Virtual Camera)", 'Bluetooth cihazı'],
+    ["Headset (Ayan's Jabra Elite)", 'Jabra (Bluetooth)'], ['Headphones (Aynur)', 'Bluetooth cihazı'], ['Headphones (Realtek(R) Audio)', 'Headphones (Realtek(R) Audio)'],
+    ['Speakers (High Definition Audio Device)', 'Speakers (High Definition Audio Device)'],
+    ['Microphone Array (Realtek(R) Audio)', 'Microphone Array (Realtek(R) Audio)'], ['Headset (Jabra Evolve 65)', 'Headset (Jabra Evolve 65)'],
+    ['USB2.0 HD UVC WebCam (3277:0018)', 'USB2.0 HD UVC WebCam (3277:0018)'], ['', null], [undefined, null],
+  ]) assert.strictEqual(L.deviceName(label), want, String(label));
+});

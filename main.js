@@ -7,7 +7,7 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, session, screen } = require('electron');
+const { app, BrowserWindow, Menu, session, screen } = require('electron');
 const diag = require('./main/diag');
 const perfmon = require('./main/perfmon');
 const film = require('./main/film');
@@ -67,6 +67,9 @@ function init() {
   capture.setupDisplayMedia(session.defaultSession);
   registerIpc();
 
+  // Electron-un standart menyusu Ctrl+R / F5 / Ctrl+W verir: səhifə yenilənəndə otaq qırılır, gizli Kino isə idarəsiz
+  // oynayır. Kopyalama/yapışdırma menyusuz da işləyir; macOS-da menyu qalır (orada onlar menyudan gəlir)
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   createWindow();
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 }
@@ -76,5 +79,5 @@ process.on('uncaughtExceptionMonitor', (e) => {
   diag.event('M', 'uncaught-exception', `${e?.name}: ${e?.message}`.slice(0, 300));
   diag.flush(true);
 });
-app.on('before-quit', () => { perfmon.stop(); diag.endSession('quit'); });
+app.on('before-quit', () => { S.quitting = true; perfmon.stop(); diag.endSession('quit'); });
 app.on('window-all-closed', () => app.quit());

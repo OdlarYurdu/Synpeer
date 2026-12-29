@@ -6,6 +6,7 @@ const gpu = require('./gpu');
 const sysinfo = require('./sysinfo');
 const { NA } = require('../src/lib/diag-lib');
 const QualityLib = require('../src/lib/quality-lib');
+const { videoUrl } = require('../src/lib/sync-lib');
 const { S, filmAlive, toWin } = require('./state');
 
 // ---------------------------------------------------------------------------
@@ -75,7 +76,7 @@ async function filmMedia(action, value = 0, rescan = false) {
   // Adi yoxlamada yalnız tapılmış çərçivə soruşulur; bütün çərçivələr (reklam iframe-ləri də) ara-sıra skan olunur
   if (frame && action === 'get' && !rescan) {
     const r = cleanMedia(await runMedia(frame, 'get', 0));
-    if (r && r.d > 0) return { ok: true, ...r };
+    if (r && r.t !== null) return { ok: true, ...r }; // canlı yayımda uzunluq yoxdur (d null)
   }
   if (!filmAlive()) return { ok: false }; // cavab gözlənilərkən Kino bağlanıb
   if (!frame || action === 'get') {
@@ -234,45 +235,63 @@ function healNotify(info) {
 function healReset() { Object.assign(heal, { url: '', t: 0, d: 0, playing: false, lastT: -1, movedAt: Date.now(), errAt: 0, resume: null, confirm: null, watchUntil: 0, side: null, dryAt: 0 }); }
 // Birgə izləmədə ilişən video qəsdən dayandırılır (o biri tərəf gözləsin deyə), ona görə bufer pleyerin yanındakı koddan bilinir
 function viewSide(s) { heal.side = { rs: s.rs, ad: s.ad, at: Date.now() }; }
+// Eyni video/səhifədirmi: YouTube-da videonu v müəyyən edir; başqa saytlarda yönləndirmənin əlavə etdiyi parametrlər,
+// http/https və www. fərqi sayılmır
+function pageKey(u) {
+  const v = videoUrl(u);
+  if (v?.startsWith('https://www.youtube.com/watch?v=')) return v;
+  try { const x = new URL(u); return x.host.replace(/^www\./, '') + x.pathname; } catch { return u; }
+}
+// reason 'crash' — saytın prosesi düşüb (bir hadisəyə bir xəbər: 'crash' və ya 'crash-stop'). Qaytarır: yeniləndimi
 function healRecover(reason, why = '') {
-  if (!filmAlive()) return;
+  if (!filmAlive()) return false;
+  const crash = reason === 'crash';
   const wc = S.film.webContents;
   const now = Date.now();
   heal.confirm = null;
   heal.tries = heal.tries.filter((x) => now - x < 10 * 60e3);
   if (heal.tries.length >= HEAL_MAX) {
-    if (!heal.gaveUp) { heal.gaveUp = true; healNotify({ phase: 'fail', reason }); perfmon.healEvent('fail', { reason, why, tries: heal.tries.length }); }
-    return;
+    if (crash) healNotify({ phase: 'crash-stop' });
+    if (!heal.gaveUp) {
+      heal.gaveUp = true;
+      if (!crash) healNotify({ phase: 'fail', reason });
+      perfmon.healEvent('fail', { reason, why, tries: heal.tries.length });
+    }
+    return false;
   }
   heal.gaveUp = false;
   heal.tries.push(now);
-  const t = heal.url === wc.getURL() ? heal.t : 0;
-  // navAt: yeni səhifə açılan an (onNavigated) — ondan əvvəlki yoxlamalar köhnə səhifəyə aiddir
-  heal.resume = { t, play: heal.playing, d: heal.d, at: now, until: now + 45000, navAt: 0 };
+  const url = wc.getURL();
+  const saved = heal.url === url;
+  const t = saved ? heal.t : 0;
+  // navAt: yeni səhifə açılan an (onNavigated) — ondan əvvəlki yoxlamalar köhnə səhifəyə aiddir.
+  // Çökmədə yadda saxlanmış yer yoxdursa bərpa gözlənilmir (yoxsa öz-özünə başlayan video dayandırılardı)
+  heal.resume = crash && !saved ? null : { url, reason, t, play: heal.playing, d: heal.d, at: now, until: now + 45000, navAt: 0 };
   heal.errAt = 0;
   heal.movedAt = now;
   mediaFrame = null;
   if (why) diag.log('K', 'pleyer xətası:', why);
   perfmon.healEvent('start', { reason, why, pos: Math.round(t * 10) / 10, try: heal.tries.length });
-  healNotify({ phase: 'reload', reason, t });
+  healNotify(crash ? { phase: 'crash' } : { phase: 'reload', reason, t });
   wc.reload();
+  return true;
 }
 // "Yenilə" düyməsi: səhifəni yeniləyir, video oynayırdısa (və ya ilişmişdisə) eyni saniyədən davam edir.
 // Avtomatik bərpanın limitinə daxil deyil (istifadəçinin öz istəyidir).
-function smartReload() {
+function smartReload({ ignoreCache = false } = {}) {
   if (!filmAlive()) return;
   const wc = S.film.webContents;
   const now = Date.now();
   heal.confirm = null;
   if (heal.url && heal.url === wc.getURL() && heal.t > 1) {
-    heal.resume = { t: heal.t, play: heal.playing, d: heal.d, at: now, until: now + 45000, navAt: 0, manual: true };
+    heal.resume = { url: heal.url, reason: 'manual', t: heal.t, play: heal.playing, d: heal.d, at: now, until: now + 45000, navAt: 0 };
     heal.errAt = 0;
     heal.movedAt = now;
     healNotify({ phase: 'reload', reason: 'manual', t: heal.t });
     perfmon.healEvent('start', { reason: 'manual', pos: Math.round(heal.t * 10) / 10 });
   }
   mediaFrame = null;
-  wc.reload();
+  if (ignoreCache) wc.reloadIgnoringCache(); else wc.reload();
 }
 // YouTube: pleyer 1080p-dən yuxarı (1440p/4K) seçibsə, 1080p-yə endirilir — partnyora onsuz da ən çox 1080p
 // gedir, 4K isə RAM/GPU yeyir və "Something went wrong" xətalarına səbəb ola bilir. Yalnız aşağı salır.
@@ -320,25 +339,41 @@ async function healTick(st, askedAt = Date.now()) {
   const now = Date.now();
   if (heal.resume) {
     // Yeniləmədən sonra: video hazır olan kimi əvvəlki saniyəyə qayıt
-    if (now > heal.resume.until) { heal.resume = null; return; }
+    const r = heal.resume;
+    const url = S.film.webContents.getURL();
+    if (st.ok && st.ad) r.until += now - (r.seen || r.at); // reklamın vaxtı 45 saniyəyə sayılmır
+    r.seen = now;
+    if (now > r.until) {
+      heal.resume = null;
+      if (pageKey(url) !== pageKey(r.url)) return; // istifadəçi başqa səhifəyə keçib
+      healNotify({ phase: 'fail', reason: r.reason });
+      perfmon.healEvent('fail', { reason: r.reason, why: 'video 45 san ərzində hazır olmadı' });
+      return;
+    }
     // Yeni səhifə hələ açılmayıb (və ya bu cavab köhnə səhifədən gəlib) — gözlə. Əvvəllər bərpa köhnə
     // səhifəyə tətbiq olunurdu və yenilənmiş video əvvəldən başlayırdı.
     if (!heal.resume.navAt || askedAt < heal.resume.navAt) return;
-    if (!st.ok || st.err || st.ad || st.t === null || !(st.d > 0)) return;
+    if (!st.ok || st.err || st.ad || st.t === null) return;
+    // Başqa səhifədə (razılıq, giriş, yönləndirmə) video yoxdursa gözlənilir; orada video hazırdırsa — bərpa ləğv olunur
+    if (pageKey(url) !== pageKey(r.url)) { heal.resume = null; return; }
+    const live = !(r.d > 0); // canlı yayım (uzunluğu yoxdur): geri çəkilmir
+    if (!live && !(st.d > 0)) return;
     // Yeniləmədən dərhal sonra əvvəlcə başqa video (reklam/önizləmə) hazır ola bilər — eyni uzunluqda olanı gözlə.
     // (Ölçüyə görə gözləmək olmaz: tam ekrandan çıxanda pleyer kiçilir və bərpa 10+ san gecikirdi.)
     if (heal.resume.d > 0 && Math.abs(st.d - heal.resume.d) > 3 && now - heal.resume.at < 8000) return;
-    const { t, play, manual, at } = heal.resume;
+    const { play, at } = r;
+    const t = live ? 0 : r.t;
+    const reason = r.reason === 'manual' ? 'manual' : 'auto';
     heal.resume = null;
     const before = st.t;
     // Birgə izləmədə yeri və oynamanı vaxt xətti bərpa edir (bu arada partnyor pauza basmış ola bilər)
-    if (S.filmView) { healDone({ t, before, at, reason: manual ? 'manual' : 'auto' }); return; }
+    if (S.filmView) { healDone({ t, before, at, reason }); return; }
     if (t > 1 && Math.abs(st.t - t) > 1.5) await filmMedia('seekTo', t);
     await filmMedia(play ? 'play' : 'pause');
     heal.movedAt = Date.now();
     heal.lastT = -1;
     heal.watchUntil = Date.now() + HEAL_AFTER_MS;
-    const c = { t, before, at, reason: manual ? 'manual' : 'auto', until: heal.watchUntil, url: S.film.webContents.getURL(), ran: 0, last: -1 };
+    const c = { t, before, at, reason, until: heal.watchUntil, url: S.film.webContents.getURL(), ran: 0, last: -1 };
     if (play) heal.confirm = c; else healDone(c); // dayandırılmış video irəliləməyəcək — gözləməyə dəyməz
     return;
   }
@@ -429,4 +464,4 @@ function onNavigated() {
 
 const setDiagOpts = (o) => { diagOpts.signIn = o?.signIn === true; };
 
-module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, startMediaPoll, stopMediaPoll, resetFrame, viewSide, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };
+module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, healRecover, startMediaPoll, stopMediaPoll, resetFrame, viewSide, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };

@@ -47,3 +47,14 @@ test('yaddaşdakı zədəli və ya yad qiymət nəzərə alınmır', () => {
   }
   assert.deepStrictEqual(C.parse('{"remote":{"x":1,"y":0.5,"w":0.3,"z":9},"evil":1}'), { remote: { x: 1, y: 0.5, w: 0.3 }, local: null });
 });
+test('bir kameranı daşımaq o birinin seçilmiş ölçüsünü və yerini pozmur', () => {
+  const pos = { remote: { x: 1, y: 1, w: 0.5 }, local: { x: 0, y: 0, w: 0.2 } };
+  const now = { x: 10, y: 110, w: 200, h: 112.5 }; // dar pəncərədə kiçilib
+  const was = [['remote', now], ['local', { x: 300, y: 200, w: 200, h: 112.5 }]];
+  const a = C.keep(pos, was, 'local', AREA, AREA);
+  assert.ok(!('remote' in a), 'sahə dəyişməyib → toxunulmur');
+  near(a.local.w, 0.2);
+  const b = C.keep(pos, was, 'local', AREA, { ...AREA, y: 60, h: 544 });
+  assert.strictEqual(b.remote.w, 0.5);
+  near(C.toRect(b.remote, { ...AREA, y: 60, h: 544 }).x, 6 + (4 / 800) * (1000 - 500), 'ekrandakı yer payı');
+});

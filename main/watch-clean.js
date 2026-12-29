@@ -13,7 +13,7 @@ function cleanTarget(t) {
 function cleanState(s) {
   if (!s || typeof s !== 'object') return null;
   const out = {};
-  for (const k of ['v', 't', 'd', 'rs', 'ahead', 'e', 'rate']) out[k] = num(s[k]) ? s[k] : null;
+  for (const k of ['v', 't', 'd', 'rs', 'ahead', 'e', 'rate', 'n']) out[k] = num(s[k]) ? s[k] : null;
   return { ...out, ad: s.ad === true, busy: s.busy === true };
 }
 // İstifadəçinin saytın pleyerindəki hərəkəti

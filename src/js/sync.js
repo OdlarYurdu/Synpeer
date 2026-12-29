@@ -17,7 +17,10 @@ const Y = {
   pageClock: SyncLib.clock(), hostClock: SyncLib.clock(8 * 30),
   ref: SyncLib.referee(), ask: null, trusted: new Set(), openedAt: 0,
   left: false, refused: '', // özüm çıxmışam / çıxanda və ya "Yox" deyəndə açıq olan video: onun əmrləri məni geri çağırmır
-  sent: null, // otaq sahibinə təklif etdiyim, cavabı gözlənilən video: { url, d, pos }
+  sent: null, sentAt: 0, // otaq sahibinə təklif etdiyim, cavabı gözlənilən video: { url, d, pos }
+  want: null, // qonaq: göndərdiyim son sarıma { pos, at } — cavab yolda ikən basılan növbəti "+10" onun üstünə gəlir
+  beat: 0, // dövri yoxlamanın son anı (kompüter yuxuya gedib-gəlməsi bundan bilinir)
+  src: null, srcAt: 0, byUser: false, // pleyerin mənbəyi / nə vaxt dəyişib / səhifədaxili keçidi istifadəçi edib
   // Sayt ünvanını səhifəni yeniləmədən dəyişib: yeni ünvan / dəyişəndən əvvəl bu pleyerdəki filmin uzunluğu; own — indiki uzunluq
   alias: '', moved: 0, own: 0, movedAt: 0, same: false, // same: dəyişəndən sonra da həmin film davam edir
   next: false, // sayt filmin sonunda başqa səhifəyə keçib: uzunluq eyni olsa da, bu, növbəti seriyadır
@@ -35,6 +38,9 @@ const peerIn = () => S.admitted && Y.peerOk && !Y.peerOut;
 // Vaxt xəttini kim idarə edir: birgə izləyəndə otaq sahibi, partnyor izləmirsə — hər kəs özününkünü (öz saatı ilə)
 const syncBoss = () => syncHost() || !peerIn();
 const hostNow = () => performance.now() + (syncBoss() ? 0 : Y.hostClock.get(performance.now())?.offset ?? 0);
+// Yuxudan qalxan kompüterdə saat irəlidədir, film isə getməyib: xəttin yeri yuxudan əvvəlki ana görə hesablanır
+const SLEEP_MS = 10000;
+const lineNow = () => { const gap = Y.beat ? performance.now() - Y.beat : 0; return hostNow() - (gap > SLEEP_MS ? gap : 0); };
 const isYT = (u) => /^https:\/\/www\.youtube\.com\/watch/.test(u || '');
 const syncLead = () => SyncLib.lead(peerIn() ? (syncHost() ? Y.peerRtt : Y.hostClock.get(performance.now())?.rtt) : 0);
 
@@ -119,18 +125,19 @@ function syncNewPeer() {
 // ---------- Vaxt xətti ----------
 // Olduğu yerdə dayandır (partnyor getdi və ya saat dəyişir)
 function freeze() {
-  if (Y.T) Y.T = { ...Y.T, v: Y.T.v + 1, play: false, hold: null, pos: SyncLib.posAt(Y.T, hostNow()) };
+  if (Y.T) Y.T = { ...Y.T, v: Y.T.v + 1, play: false, hold: null, no: null, pos: SyncLib.posAt(Y.T, lineNow()) };
 }
 // Köhnəlmiş sual: cavabı artıq başqa filmə aid olardı
 const dropAsk = () => { if (Y.ask) { Y.ask = null; hideModal(el.watchAsk); } };
-const newFilm = () => { Y.alias = Y.skip = ''; Y.moved = Y.own = Y.len = Y.holdAt = 0; Y.next = false; };
+const newFilm = () => { Y.alias = Y.skip = ''; Y.moved = Y.own = Y.len = Y.holdAt = 0; Y.next = Y.byUser = false; Y.want = null; };
 // Təklifimdən əl çəkdim (başqa səhifəyə keçdim və ya ortaq filmə qayıtdım): sahibdəki sual bağlansın
 function withdraw() {
   if (!Y.sent) return;
   Y.sent = null;
   send({ type: 'sy-back' });
 }
-function setLine(T) {
+// auto: sayt özü növbəti videoya keçib — birgə izləmədən çıxmış partnyor yenidən çağırılmır
+function setLine(T, auto = false) {
   if (!T || T === Y.T) return;
   const fresh = T.url !== Y.T?.url;
   if (T.d !== Y.T?.d) Y.len = 0;
@@ -138,7 +145,7 @@ function setLine(T) {
   Y.newAt = 0;
   if (fresh) newFilm();
   if (syncHost()) {
-    if (fresh) { Y.peerOut = false; dropAsk(); } // yeni video partnyora yenidən təklif olunur
+    if (fresh) { if (!auto) Y.peerOut = false; dropAsk(); } // yeni video partnyora yenidən təklif olunur
     if (!Y.peerOut) send({ type: 'sy-line', T });
   }
   dEvent('sync-line', { v: T.v, play: T.play, hold: T.hold, pos: Math.round(T.pos * 10) / 10 });
@@ -148,9 +155,10 @@ function setLine(T) {
 // Video seçildi. auto: istifadəçi yox, sayt özü keçib (YouTube-un növbəti videosu)
 function proposeVideo(url, d, pos = 0, auto = false) {
   Y.user = false;
-  if (syncHost() || !S.admitted || !Y.peerOk || (auto && Y.peerOut)) { Y.match = true; setLine(SyncLib.open(Y.T, url, hostNow(), { d, pos })); return; }
+  if (syncHost() || !S.admitted || !Y.peerOk || (auto && Y.peerOut)) { Y.match = true; setLine(SyncLib.open(Y.T, url, hostNow(), { d, pos }), auto); return; }
   Y.match = false; // xətt gələnə qədər köhnə filmin vaxtı bu videoya tətbiq olunmasın
   Y.sent = { url, d, pos };
+  Y.sentAt = Date.now();
   send({ type: 'sy-open', url, d, pos });
 }
 // Otaq sahibi təklifi qəbul etmədi və ya əlaqə kəsildi: video tək davam edir
@@ -170,13 +178,17 @@ const filmEnd = () => (Y.T?.d > 0 && Y.len > 0 ? Math.min(Y.T.d, Y.len) : Y.T?.d
 function syncCmd(a, v) {
   const T = Y.T;
   if (!T) return;
-  const now = hostNow();
+  const now = hostNow(), t = performance.now();
+  const from = !syncBoss() && Y.want && t - Y.want.at < 1000 ? Y.want.pos : SyncLib.posAt(T, now);
   const c = a === 'toggle' ? { a: T.play ? 'pause' : 'play' }
-    : a === 'seek' ? { a: 'seek', pos: Math.max(0, SyncLib.posAt(T, now) + v) }
+    : a === 'seek' ? { a: 'seek', pos: Math.max(0, from + v) }
     : a === 'seekTo' ? { a: 'seek', pos: v } : { a, pos: v };
   if (filmEnd() && c.a === 'seek') c.pos = Math.min(c.pos, filmEnd() - 1);
   if (syncBoss()) setLine(SyncLib.command(T, c, now, syncLead(), filmEnd()));
-  else send({ type: 'sy-cmd', a: c.a, pos: c.pos });
+  else {
+    if (c.a === 'seek') Y.want = { pos: c.pos, at: t };
+    send({ type: 'sy-cmd', a: c.a, pos: c.pos });
+  }
 }
 
 // ---------- Pleyer ----------
@@ -213,6 +225,7 @@ if (canSync) {
     const x = SyncLib.cleanSide(s);
     if (!Y.on || !x) return;
     Y.mine = { ...x, at: hostNow() };
+    if (s.n !== null && s.n !== undefined && s.n !== Y.src) { if (Y.src !== null) Y.srcAt = Date.now(); Y.src = s.n; }
     learnLen();
     if (!syncHost() && peerIn()) send({ type: 'sy-side', s: x, rtt: Y.hostClock.get(performance.now())?.rtt ?? null });
     syncUi();
@@ -224,14 +237,15 @@ if (canSync) {
     syncCmd(a.a === 'seek' ? 'seekTo' : a.a, a.pos);
   });
   window.desktop.watch.onNav((n) => {
-    if (!Y.on) return;
+    if (!Y.on || !/^https?:/.test(n.url || '')) return; // yeni görünüşün ilk about:blank-ı istifadəçinin keçidi deyil
     const url = SyncLib.videoUrl(n.url);
     const user = n.user || Y.user;
-    if (!n.inPage) { Y.pageAt = Date.now(); Y.film = null; }
+    if (!n.inPage) { Y.pageAt = Date.now(); Y.film = null; Y.src = null; }
     dEvent('sync-nav', { inPage: !!n.inPage, user, same: !!url && url === Y.T?.url, match: Y.match });
     if (url && Y.T && (url === Y.T.url || url === Y.alias)) { // eyni video (yenilənib və ya ünvana qayıdıb)
       if (url !== Y.page) { Y.movedAt = Date.now(); Y.same = false; }
       Y.page = url; Y.match = true; Y.user = false;
+      if (url === Y.T.url) Y.next = Y.byUser = false; // növbəti seriyadan geri qayıdıb
       withdraw();
       pushLine();
       return;
@@ -242,6 +256,7 @@ if (canSync) {
     // seriya, server): film həmindirsə, heç nə dəyişmir, başqasıdırsa, pickVideo onu hər ikisinə açır
     if (Y.match && Y.T && url && !isYT(url) && !isYT(Y.T.url) && (n.inPage || !user)) {
       Y.alias = url; Y.movedAt = Date.now(); Y.same = Y.user = false;
+      Y.byUser = !!(n.inPage && user);
       if (Y.own || (n.inPage && user)) Y.moved ||= Y.own || Y.T.d; // pleyer hələ yoxdursa, bu, saytın açılışda öz ünvanını düzəltməsidir
       const end = filmEnd();
       if (!n.inPage && Y.own && end > 0 && SyncLib.posAt(Y.T, hostNow()) > end - Math.max(180, end * 0.05)) Y.next = true;
@@ -272,16 +287,25 @@ function pickVideo(st) {
   if (!Y.on) return;
   Y.film = st?.ok ? { d: Number(st.d) || 0 } : null;
   if (!Y.film || !Y.page || isYT(Y.page) || Y.film.d < SYNC_MIN_SEC) return;
+  const auto = Y.peerOut && !Y.user && !Y.byUser;
   if (Y.match) {
+    // Uzunluq eynidir, amma istifadəçi linkə basıb və pleyer başqa videonu yükləyib (bərabər uzunluqlu seriyalar): iki
+    // tərəf fərqli seriyaya baxmasın. Yalnız dublyaj/server dəyişibsə, film yerində qalır
+    if (Y.byUser && Y.moved && Y.srcAt && Math.abs(Y.srcAt - Y.movedAt) < 5000 && Y.alias === Y.page && !SyncLib.differs(Y.film.d, { d: Y.moved })) {
+      const pos = SyncLib.episode(Y.T.url, Y.page) ? 0 : SyncLib.posAt(Y.T, hostNow());
+      newFilm();
+      proposeVideo(Y.page, Y.film.d, pos, auto);
+      return;
+    }
     // Ünvanı dəyişən səhifədə başqa film başlayıb (növbəti seriya) — nə vaxt başlamasından asılı olmayaraq. Yalnız xəttin
     // uzunluğu ilə müqayisə etmək olmaz: iki tərəfdə fərqli nüsxə açılsa, səhifələr bir-birini dəyişib dövr edərdi
-    if (Y.next) { newFilm(); proposeVideo(Y.page, Y.film.d); } else if (!Y.moved) Y.own = Y.film.d;
+    if (Y.next) { newFilm(); proposeVideo(Y.page, Y.film.d, 0, auto); } else if (!Y.moved) Y.own = Y.film.d;
     else if (Math.abs(Y.film.d - Y.moved) <= 1) Y.same ||= Date.now() - Y.movedAt > 15000;
     // Film ünvan dəyişəndən sonra da davam edibsə, bir az fərqli uzunluq həmin filmin başqa nüsxəsidir (dublyaj, server)
-    else if (Y.same ? SyncLib.differs(Y.film.d, Y.T) : Math.abs(Y.film.d - Y.T.d) > 1) { newFilm(); proposeVideo(Y.page, Y.film.d); }
+    else if (Y.same ? SyncLib.differs(Y.film.d, Y.T) : Math.abs(Y.film.d - Y.T.d) > 1) { newFilm(); proposeVideo(Y.page, Y.film.d, 0, auto); }
     return;
   }
-  if (Y.sent?.url !== Y.page) proposeVideo(Y.page, Y.film.d);
+  if (Y.sent?.url !== Y.page) proposeVideo(Y.page, Y.film.d, 0, auto);
 }
 
 // ---------- Partnyor ----------
@@ -343,7 +367,7 @@ function openBudget() {
 }
 function followLine(T) {
   if (!Y.hostClock.count) syncBurst(); // sahibin saatı hələ bilinmir
-  const join = () => { dropAsk(); if (Y.T?.url !== T.url) newFilm(); else if (Y.T.d !== T.d) Y.len = 0; Y.refused = ''; Y.peerOut = false; Y.T = T; if (Y.page === T.url) Y.sent = null; pushLine(); syncUi(); };
+  const join = () => { dropAsk(); if (Y.T?.url !== T.url) newFilm(); else if (Y.T.d !== T.d) Y.len = 0; Y.refused = ''; Y.peerOut = false; Y.T = T; if (Y.page === T.url) { Y.sent = null; Y.match = true; } pushLine(); syncUi(); };
   if (Y.on && Y.T?.url === T.url) { join(); return; }
   if (Y.on && Y.page === T.url) { Y.match = true; Y.user = false; join(); return; } // bu videonu mən seçmişəm
   const no = () => { // xəttə qoşulmuram: otaq sahibi məni gözləməsin
@@ -406,7 +430,7 @@ function onSyncMsg(d) {
       return;
     }
     case 'sy-info': // otaq sahibinin vəziyyəti (yalnız göstərmək üçün)
-      if (!syncHost()) { Y.theirs = { ...SyncLib.cleanSide(d.s), at: now }; learnLen(); }
+      if (!syncHost()) { const s = SyncLib.cleanSide(d.s); if (s) { Y.theirs = { ...s, at: now }; learnLen(); } }
       return;
     case 'sy-away': // partnyor filmi olmayan başqa səhifəyə keçib (və ya qayıdıb)
       if (Y.peerAway === (d.on === true)) return;
@@ -489,12 +513,25 @@ if (canSync) {
   setInterval(syncPing, 1000);
   setInterval(pushLine, 1000);
   setInterval(() => {
+    if (Y.on && Y.T && syncBoss() && SyncLib.running(Y.T) && Y.beat && performance.now() - Y.beat > SLEEP_MS) {
+      const T = Y.T;
+      dEvent('sync-sleep', { sec: Math.round((performance.now() - Y.beat) / 1000) });
+      freeze();
+      const cold = Y.T;
+      Y.T = T; // setLine yeni xətti hamıya göndərsin
+      Y.beat = performance.now();
+      setLine(cold);
+      sys('Kompüter yuxuda idi — film dayandırıldı. ▶ ilə davam et.', 'warn');
+      return;
+    }
+    Y.beat = performance.now();
     if (!Y.on || !Y.T || !syncBoss()) return;
     const now = hostNow();
-    let sides = [Y.match ? Y.mine : null];
+    const me = syncHost() ? 'host' : 'guest';
+    let sides = [Y.match && Y.mine ? { ...Y.mine, who: me } : null];
     if (!peerIn()) Y.skip = '';
     else {
-      sides.push(Y.theirs); // birgə izləyəndə xətti yalnız sahib idarə edir: [sahib, qonaq]
+      sides.push(Y.theirs && { ...Y.theirs, who: 'guest' }); // birgə izləyəndə xətti yalnız sahib idarə edir: [sahib, qonaq]
       if (Y.skip && SyncLib.caught(sides[Y.skip === 'host' ? 0 : 1], Y.T, now)) { dEvent('sync-skip', { back: Y.skip }); Y.skip = ''; }
       if (Y.skip) sides = [sides[Y.skip === 'host' ? 1 : 0]];
     }
@@ -517,22 +554,32 @@ if (canSync) {
 function skipSide(who) {
   if (!syncBoss() || !peerIn() || !Y.T?.hold) return;
   const now = hostNow(), s = { host: Y.match ? Y.mine : null, guest: Y.theirs };
-  if (SyncLib.ready(s[who], Y.T, now) || !SyncLib.ready(s[who === 'host' ? 'guest' : 'host'], Y.T, now)) return;
+  if ((Y.T.no !== who && SyncLib.ready(s[who], Y.T, now)) || !SyncLib.ready(s[who === 'host' ? 'guest' : 'host'], Y.T, now)) return;
   Y.skip = who;
   dEvent('sync-skip', { who });
 }
 function syncSkip() {
+  if (Y.sent) { // otaq sahibi təklifimə cavab vermir: seçdiyimi tək izləyirəm
+    Y.peerOut = true;
+    send({ type: 'sy-bye' });
+    soloOpen();
+    syncUi();
+    return;
+  }
   if (syncHost()) skipSide('guest');
   else send({ type: 'sy-cmd', a: 'skip' });
 }
 el.fbSkip.onclick = syncSkip;
 const theirsFresh = () => !!Y.theirs && performance.now() - Y.theirs.at < SyncLib.W.staleMs;
 // Film partnyora görə nə qədər gözləyəndən sonra "onsuz davam et" təklif olunur (reklam özü bitir)
-const skipAfter = () => (Y.peerAway ? 0 : Y.theirs?.ad ? 30000 : 10000);
+const SKIP_MS = 10000;
+const skipAfter = () => (Y.peerAway || Y.T?.no ? 0 : Y.theirs?.ad ? 30000 : SKIP_MS);
 function canSkip() {
+  if (Y.sent) return Date.now() - Y.sentAt > SKIP_MS;
   if (!Y.T?.hold || !Y.T.play || !peerIn() || !(syncHost() || Y.peerSkip) || !Y.holdAt || Date.now() - Y.holdAt < skipAfter()) return false;
-  const now = hostNow();
-  return SyncLib.ready(Y.mine && { ...Y.mine, at: now }, Y.T, now) && !(theirsFresh() && SyncLib.ready({ ...Y.theirs, at: now }, Y.T, now));
+  const now = hostNow(), me = syncHost() ? 'host' : 'guest';
+  if (Y.T.no === me) return false;
+  return SyncLib.ready(Y.mine && { ...Y.mine, at: now }, Y.T, now) && (!!Y.T.no || !(theirsFresh() && SyncLib.ready({ ...Y.theirs, at: now }, Y.T, now)));
 }
 if (canSync) setInterval(() => {
   if (!Y.on) return;
@@ -548,7 +595,7 @@ if (canSync) setInterval(() => {
     if (T.play && peerIn() && now - Y.holdAt > 15000 && Y.told !== T.v) {
       Y.told = T.v;
       dEvent('sync-wait', { hold: T.hold, mine: Y.mine ? { rs: Y.mine.rs, ad: Y.mine.ad } : null, theirs: theirsFresh() ? { rs: Y.theirs.rs, ad: Y.theirs.ad } : null, away: Y.away, peerAway: Y.peerAway });
-      sys(`Film gözləyir: ${syncText()}${canSkip() ? ' Pleyer panelində "Onsuz davam et" düyməsi var.' : ''}`, 'warn');
+      sys(`Film gözləyir: ${syncText()}${canSkip() ? ' Yuxarıdakı paneldə "Onsuz davam et" düyməsi var.' : ''}`, 'warn');
     }
   }
   // İki tərəfdə eyni filmin fərqli nüsxəsi açılıb
@@ -570,6 +617,7 @@ function syncText() {
   if (T.hold) {
     const mineOk = SyncLib.ready(Y.mine && { ...Y.mine, at: hostNow() }, T, hostNow());
     if (Y.mine?.ad) return 'Reklam bitsin…';
+    if (T.no) return T.no === (syncHost() ? 'host' : 'guest') ? 'Pleyerdə ▶ bas' : `${S.peerName}: pleyer oynamır`;
     if (!mineOk && !(Y.mine?.rs >= 3) && Date.now() - Y.openedAt > 8000) return Y.film || Y.mine ? 'Pleyerdə ▶ bas' : 'Səhifədə pleyer tapılmadı';
     if (!mineOk) return 'Yüklənir…';
     if (Y.peerAway) return `${S.peerName} başqa səhifədədir`;
