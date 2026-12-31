@@ -251,6 +251,7 @@ function healRecover(reason, why = '') {
   heal.confirm = null;
   heal.tries = heal.tries.filter((x) => now - x < 10 * 60e3);
   if (heal.tries.length >= HEAL_MAX) {
+    heal.resume = null; // səhifə daha yenilənmir: əvvəlki cəhdin gözləməsi 45 san sonra ikinci xəbər verməsin
     if (crash) healNotify({ phase: 'crash-stop' });
     if (!heal.gaveUp) {
       heal.gaveUp = true;

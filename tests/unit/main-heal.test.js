@@ -139,6 +139,9 @@ test('yüklənməyən səhifə və çökən sayt xəbər verilir; çökmə eyni 
   for (let i = 0; i < 7; i++) await crash();
   assert.strictEqual(p.reloads, 5);
   assert.deepStrictEqual(p.heals.map((h) => JSON.stringify(h)), [...Array(5).fill('{"phase":"crash"}'), ...Array(2).fill('{"phase":"crash-stop"}')]);
+  // Son cəhdin gözləməsi 45 saniyə sonra əlavə "fail" xəbəri vermir
+  p.now += 60000; await media._healTick({ ok: false }, p.now);
+  assert.strictEqual(p.heals.length, 7);
 });
 
 test('yadda saxlanmış yer yoxdursa çökmədən sonra video dayandırılmır', async (t) => {
