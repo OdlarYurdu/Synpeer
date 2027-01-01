@@ -379,6 +379,7 @@ function onPartnerJoined() {
   S.peerLeftAt = 0;
   S.joinAt = 0;
   setStatus(`${S.peerName} ilə bağlıdır`, 'ok');
+  wake(); // kimin qoşulduğu görünsün, sonra gizlənsin
   sys(`${S.peerName} otağa qoşuldu 💜`);
   addRecent(S.room, S.peerName);
   syncJoined();

@@ -1,5 +1,5 @@
 const { chromium } = require('playwright');
-const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs, human } = require('../env'); // eslint-disable-line no-unused-vars
 const ROOM = 'e2etest-' + Math.random().toString(36).slice(2, 8);
 const URL = `${APP_URL}/index.html?room=${ROOM}`;
 let fails = 0;
@@ -13,7 +13,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const pages = [];
   const mk = async (name, opts = {}) => {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: opts.dsf || 1 });
-    const p = await ctx.newPage();
+    const p = human(await ctx.newPage());
     p.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fails++; });
     p.on('console', (m) => m.type() === 'error' && console.log(name, 'CONSOLE', m.text()));
     await p.goto(URL);
@@ -36,6 +36,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   await t('A host olur', async () => {
     await waitText(A, '#statusText', 'gözlənilir');
     ok(await visible(A, '#phCode') && (await A.textContent('#phCodeText')) === ROOM, 'A host, placeholder-da otaq kodu');
+    await A.mouse.move(500, 300); await A.waitForTimeout(4200); ok(await A.evaluate(() => !document.body.classList.contains('idle')), 'Otaqda tək olanda düymələr gizlənmir');
   });
   const B = await mk('Stark', { noCam: true });
   await t('təsdiq', async () => {
@@ -112,6 +113,55 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     await B.waitForFunction(() => document.querySelector('#stageAvatar').classList.contains('hidden') && document.querySelector('#stageVideo').videoWidth > 0, null, { timeout: 10000 });
     ok(true, 'A kameranı yandırır → B-də video (replaceTrack)');
   });
+  // Görüşmə (paylaşım yoxdur): siçan harada dayansa da düymələr çəkilir, tərpənəndə qayıdır
+  const idle = (p) => p.evaluate(() => document.body.classList.contains('idle'));
+  const hides = async (p, ms) => { const t0 = Date.now(); await p.waitForFunction(() => document.body.classList.contains('idle'), null, { timeout: ms }); return Date.now() - t0; };
+  const over = async (p, sel, dx = 0) => { const r = await p.locator(sel).boundingBox(); await p.mouse.move(r.x + r.width / 2 + dx, r.y + r.height / 2); };
+  await t('görüşmədə gizlənmə', async () => {
+    await A.mouse.move(500, 300); await A.mouse.move(520, 320);
+    await hides(A, 3600); ok(true, 'Görüşmədə (paylaşım yox) siçan ekranda dayananda düymələr gizlənir');
+    await A.waitForTimeout(700);
+    ok(await idle(A) && await A.evaluate(() => getComputedStyle(el.dock).opacity === '0' && getComputedStyle(el.theater).cursor === 'none' && getComputedStyle(el.localTile).cursor === 'none'), 'Panel və kursor görünmür, öz-özünə geri qayıtmır');
+    await A.mouse.move(521, 321); ok(await idle(A), 'Siçanın 1 piksel titrəməsi düymələri gətirmir');
+    await A.mouse.move(560, 360); ok(!(await idle(A)), 'Siçan tərpənəndə düymələr qayıdır');
+    for (const [sel, ms, n] of [['#micBtn', 5200, 'düymənin'], ['#roomChip', 5200, 'yuxarı panelin'], ['#localTile', 3600, 'kameranın']]) {
+      await over(A, sel); ok(!(await idle(A)), `Siçan ${n} üstünə gəldi: düymələr görünür`);
+      await hides(A, ms); await A.waitForTimeout(600); ok(await idle(A), `Siçan ${n} üstündə dayansa da gizlənir və geri sıçramır`);
+    }
+    await A.mouse.move(500, 300); await A.click('#reactBtn'); await over(A, '#reactTray .tray-row:first-child button:nth-child(3)');
+    await A.waitForTimeout(4600); ok(!(await idle(A)) && await visible(A, '#reactTray'), 'Siçan açıq reaksiya panelinin üstündədirsə, panel bağlanmır');
+    await A.keyboard.press('Escape');
+    await over(A, '#camBtn'); await A.mouse.down(); await A.waitForTimeout(4600); ok(!(await idle(A)), 'Düymə basılı saxlanılırsa gizlənmir'); await A.mouse.move(500, 300); await A.mouse.up();
+    await A.click('#chatBtn'); await A.waitForFunction(() => document.activeElement === el.chatInput);
+    await A.mouse.move(400, 300); await hides(A, 3600); await A.keyboard.type('danışa-danışa yazıram'); ok(await idle(A), 'Çatda yazanda düymələr geri gəlmir');
+    await A.fill('#chatInput', ''); await A.mouse.move(450, 350); await A.click('#chatClose');
+    await A.mouse.move(500, 300); await hides(A, 3600); await A.evaluate(() => showModal(el.help)); ok(!(await idle(A)), 'Pəncərə açılanda düymələr görünür');
+    await A.waitForTimeout(3000); ok(!(await idle(A)), 'Pəncərə açıq olduqca gizlənmir');
+    await A.evaluate(() => hideModal(el.help)); await hides(A, 3600); ok(true, 'Pəncərə bağlanandan sonra siçansız da gizlənir');
+    const tile = await A.locator('#localTile').boundingBox(); await A.mouse.move(tile.x + 60, tile.y + 30); await A.mouse.down();
+    for (let i = 0; i < 18; i++) { await A.mouse.move(tile.x + 40 - i * 12, tile.y + 40 + i * 6); await A.waitForTimeout(200); }
+    ok(!(await idle(A)) && await A.evaluate(() => getComputedStyle(el.localTile).cursor === 'grabbing'), 'Kamera uzun müddət daşınanda düymələr və kursor itmir');
+    await A.mouse.up(); await hides(A, 3600); ok(true, 'Kamera buraxılandan sonra gizlənir');
+    await A.evaluate(() => { Cams.pos.local = null; camsSave('local'); });
+    await A.mouse.move(500, 300); await A.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave')));
+    ok(await hides(A, 1500) < 1400, 'Siçan pəncərədən çıxanda dərhal gizlənir');
+    await A.click('#chatBtn'); await A.click('#emojiBtn'); await A.mouse.move(400, 300); await A.focus('#chatInput'); await hides(A, 5200);
+    ok(await visible(A, '#emojiPop'), 'Gizlənmə çatın emoji panelini bağlamır'); await A.click('#chatClose'); ok(!(await visible(A, '#emojiPop')), 'Çat bağlananda emoji paneli də bağlanır');
+    await A.mouse.move(500, 300); await hides(A, 3600); await A.evaluate(() => setStatus('Sınaq: bağlantı zəifdir', 'warn')); ok(!(await idle(A)), 'Bağlantı problemi olanda panel özü görünür');
+    await A.evaluate(() => setStatus(`${S.peerName} ilə bağlıdır`, 'ok'));
+  });
+  await t('ekran şəkli', async () => {
+    const shoot = async (p, act) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), act()]); const b = require('fs').readFileSync(await d.path()); return { w: b.readUInt32BE(16), h: b.readUInt32BE(20), sig: b.toString('latin1', 1, 4), name: d.suggestedFilename() }; };
+    const cam = () => B.evaluate(() => [el.stageVideo.videoWidth, el.stageVideo.videoHeight, innerWidth, innerHeight]);
+    const c = await cam(); await B.mouse.move(500, 300); const r = await shoot(B, () => B.click('#shotBtn'));
+    ok(r.sig === 'PNG' && r.w === c[0] && r.h === c[1], `Düymə partnyorun kamerasını tam ölçüdə çəkir: ${r.w}x${r.h} (pəncərə ${c[2]}x${c[3]})`);
+    ok((await B.textContent('.toast.shot')).includes('Şəkil saxlandı'), 'Bildiriş: şəkil saxlandı');
+    await B.mouse.move(540, 340); const k = await shoot(B, () => B.keyboard.press('KeyE')); ok(k.w === c[0], 'E düyməsi də çəkir');
+    await A.click('#camBtn'); await B.waitForFunction(() => !S.remoteVideoOn, null, { timeout: 8000 });
+    let n = 0; const cnt = () => n++; B.on('download', cnt); await B.keyboard.press('KeyE'); await B.waitForTimeout(700);
+    ok(n === 0 && (await B.textContent('.toast.shot')).includes('Kamera söndürülüb'), 'Kamera sönükdürsə boş şəkil saxlanmır, səbəb yazılır'); B.off('download', cnt);
+    await A.mouse.move(520, 330); await A.click('#camBtn'); await B.waitForFunction(() => S.remoteVideoOn && el.stageVideo.videoWidth > 320, null, { timeout: 15000 });
+  });
   // 6. Ekran paylaşımı
   await t('A paylaşır', async () => {
     await A.click('#shareBtn'); await stageOk(B);
@@ -123,10 +173,17 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const br = await A.evaluate(async () => { const pc = S.screenOut.peerConnection; await new Promise(r => setTimeout(r, 1500)); return pc.getSenders().filter(s => s.track && s.track.kind === 'video').map(s => s.getParameters().encodings[0].maxBitrate); });
     ok(br[0] === await A.evaluate(() => Q.ctl.rung.kbps * 1000) && br[0] >= 1e6, 'Ekran bitrate pilləyə uyğundur: ' + br);
     await B.mouse.move(600, 300); await B.waitForTimeout(3600);
-    ok(await B.evaluate(() => document.body.classList.contains('idle')), 'Film zamanı idarəetmə 3 san sonra gizlənir');
+    ok(await B.evaluate(() => document.body.classList.contains('idle')), 'Film zamanı idarəetmə özü gizlənir');
     await B.mouse.move(640, 650);
     ok(await B.evaluate(() => !document.body.classList.contains('idle')), 'Siçan tərpənəndə geri gəlir');
     await B.screenshot({ path: `${SP}/ui-viewer.png` });
+    for (const sel of ['#chatBtn', '#remoteTile']) { await over(B, sel); await hides(B, 5200); await B.waitForTimeout(600); ok(await idle(B), `Film gedəndə siçan ${sel} üstündə dayansa da düymələr gizlənir`); }
+    await B.mouse.move(600, 300);
+    const size = (d) => d.path().then((f) => { const b = require('fs').readFileSync(f); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; });
+    const dim = (id) => B.evaluate((i) => `${el[i].videoWidth}x${el[i].videoHeight}`, id);
+    const [d1] = await Promise.all([B.waitForEvent('download'), B.click('#shotBtn')]); ok(await size(d1) === await dim('stageVideo'), 'Film gedəndə düymə filmi çəkir: ' + await dim('stageVideo'));
+    await B.hover('#remoteTile'); const [d2] = await Promise.all([B.waitForEvent('download'), B.click('#tileShot')]);
+    ok(await size(d2) === await dim('remoteCam') && !(await B.evaluate(() => S.pinCam)), 'Kiçik pəncərədəki düymə kameranı çəkir, yerlər dəyişmir: ' + await dim('remoteCam'));
   });
   await t('takeover', async () => {
     await B.click('#shareBtn');

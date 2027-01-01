@@ -2,33 +2,51 @@
 'use strict';
 
 // =====================================================================
-// Avtomatik gizlənən idarəetmə (film zamanı)
+// Avtomatik gizlənən idarəetmə (film və görüşmə zamanı)
 // =====================================================================
-let idleTimer = null;
-let hoverChrome = false;
-function wake() {
-  document.body.classList.remove('idle');
-  clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    if (!canIdle()) return;
-    setPops(null, false); // açıq qalan reaksiya/səs paneli film zamanı ekranı tutmasın
-    document.body.classList.add('idle');
-  }, 3000);
-}
+// Siçan harada dayanıbsa dayansın — düymənin, kameranın, panelin üstündə də — tərpənməyəndə hər şey çəkilir.
+// Düymənin üstündə bir az, açıq panelin üstündə daha çox gözləyir (yazı oxunsun, emoji seçilsin)
+const HIDE_MS = { stage: 2500, controls: 4000, pop: 15000, left: 800 };
+const STILL_PX = 4; // siçanın öz titrəməsi (masa, sensor) hərəkət sayılmır
+let idleTimer = null, restX = NaN, restY = NaN;
 const isTyping = (t) => !!t && (t.isContentEditable || t.tagName === 'TEXTAREA'
   || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(t.type)));
+function hideWait() {
+  if (POPS.some(([, p]) => !p.classList.contains('hidden') && p.closest('.pop-wrap').matches(':hover'))) return HIDE_MS.pop;
+  return anyPopOpen() || document.querySelector('.dock:hover, .media-bar:hover, .film-bar:hover, .topbar :hover') ? HIDE_MS.controls : HIDE_MS.stage;
+}
+function wake() {
+  document.body.classList.remove('idle');
+  armHide(hideWait());
+}
+function armHide(ms) {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!canIdle()) { if (S.inRoom) armHide(1000); return; } // səbəb aradan qalxanda siçansız da gizlənsin
+    if (el.emojiPop.classList.contains('hidden')) setPops(null, false); // açıq qalan reaksiya/səs paneli ekranı tutmasın; emoji paneli isə çatındır
+    document.body.classList.add('idle');
+  }, ms);
+}
 function canIdle() {
   const a = document.activeElement;
-  return S.inRoom && !!(S.remoteScreen || S.screenStream || syncOn()) && !hoverChrome && !openModal()
-    && !isTyping(a);
+  return canHide() && !openModal()
+    && !el.room.classList.contains('tracking') // kamera daşınır və ya ölçüsü dəyişir (bu vaxt mousemove gəlmir)
+    && !document.querySelector('.chrome :active') // slayder dartılır, düymə basılı saxlanılır
+    && !(a?.closest('.chrome') && (isTyping(a) || a.tagName === 'SELECT')); // ünvan və ya ad yazılır, siyahıdan seçilir
 }
-['mousemove', 'mousedown', 'wheel', 'touchstart', 'keydown'].forEach((ev) =>
-  document.addEventListener(ev, wake, { passive: true }));
-for (const node of [el.dock, document.querySelector('.topbar'), el.mediaBar, el.filmBar, el.remoteTile, el.localTile]) {
-  // Filmin üstünə qoyulmuş kamera idarə paneli deyil: siçan onun üstündə dayananda düymələr gizlənir
-  node.addEventListener('mouseenter', () => { hoverChrome = !node.classList.contains('free'); wake(); });
-  node.addEventListener('mouseleave', () => { hoverChrome = false; wake(); });
-}
+document.addEventListener('mousemove', (e) => {
+  if (Math.hypot(e.clientX - restX, e.clientY - restY) < STILL_PX) return;
+  restX = e.clientX; restY = e.clientY;
+  wake();
+}, { passive: true });
+['mousedown', 'wheel', 'touchstart'].forEach((ev) => document.addEventListener(ev, wake, { passive: true }));
+// Çatda yazmaq düymələri geri gətirmir: danışa-danışa yazanda ekran təmiz qalır
+document.addEventListener('keydown', (e) => { if (!(isTyping(e.target) && !e.target.closest('.chrome'))) wake(); }, { passive: true });
+// Siçan pəncərədən çıxdı (ikinci monitor). Birgə izləmədə saytın üstünə keçmək də belə görünür — orada adi vaxt işləyir
+document.documentElement.addEventListener('mouseleave', () => {
+  restX = restY = NaN;
+  if (!syncOn() && !anyPopOpen()) armHide(HIDE_MS.left);
+});
 
 // =====================================================================
 // Klaviatura qısayolları (fiziki düymə — klaviatura dilindən asılı deyil)
@@ -83,7 +101,7 @@ document.addEventListener('keydown', (e) => {
   }
   const actions = {
     KeyM: toggleMic, KeyV: toggleCam, KeyS: toggleShare, KeyC: () => toggleChat(), KeyF: toggleFullscreen,
-    KeyR: () => togglePop(el.reactBtn, el.reactTray), KeyK: toggleCams, KeyN: toggleSound, KeyP: () => togglePin(),
+    KeyR: () => togglePop(el.reactBtn, el.reactTray), KeyK: toggleCams, KeyN: () => { toggleSound(); osd(Sound.on ? 'Səs bildirişləri açıq' : 'Səs bildirişləri bağlı', null); }, KeyP: () => togglePin(), KeyE: () => { if (!e.repeat) takeShot(); },
   };
   let handled = true;
   if (actions[e.code]) actions[e.code]();

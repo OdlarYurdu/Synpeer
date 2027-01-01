@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { _electron: electron } = require('playwright');
-const { OUT, ROOT, FILM_PORT, electronNetArgs, harness } = require('../env');
+const { OUT, ROOT, FILM_PORT, electronNetArgs, harness, human } = require('../env');
 const { ok, t, fail, done } = harness();
 const U = (m) => `http://film.test:${FILM_PORT}/cases/?m=${m}`;
 const Z = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -16,7 +16,7 @@ const Z = (ms) => new Promise((r) => setTimeout(r, ms));
     executablePath: require(ROOT + '/node_modules/electron'), cwd: ROOT,
     args: ['--no-sandbox', `--user-data-dir=${dir}`, '--use-fake-device-for-media-stream', '--auto-select-desktop-capture-source=Synpeer', ...electronNetArgs('localhost;127.0.0.1;film.test'), '--host-resolver-rules=MAP film.test 127.0.0.1', ROOT],
   });
-  const win = await app.firstWindow();
+  const win = human(await app.firstWindow());
   win.on('pageerror', (e) => { console.log('PAGEERROR', e.message); fail(); });
   await win.setViewportSize?.({ width: 1000, height: 700 }).catch(() => {});
   await win.waitForSelector('#joinBtn');
@@ -44,7 +44,7 @@ const Z = (ms) => new Promise((r) => setTimeout(r, ms));
     await open('short');
     ok(await view('muted'), 'Yeni səhifə əvvəl səssizdir');
     ok(await until(async () => !(await view('muted')), 9000), 'Birgə izlənməyən qısa klip: səs qayıdır');
-    ok((await win.textContent('#fbSync')).includes('Qısa'), 'Göstərici: qısa video');
+    ok(await until(async () => (await win.textContent('#fbSync')).includes('Qısa'), 5000), 'Göstərici: qısa video');
   });
 
   await t('yeni tab', async () => {
@@ -52,7 +52,7 @@ const Z = (ms) => new Promise((r) => setTimeout(r, ms));
     await open('blank'); await click();
     ok(await until(async () => (await view('url')).endsWith('m=film')), 'Yeni tabda açılan film linki həmin pəncərədə açılır');
     ok(await until(() => view(playing), 12000), 'Film oynayır');
-    ok(await view('muted') === false, 'Film səslidir');
+    ok(await until(async () => await view('muted') === false, 5000), 'Film səslidir');
     await open('popup'); await click(); await Z(1500);
     ok((await view('url')).endsWith('m=popup') && await windows() === n, 'Başqa saytın pəncərəsi açılmır');
   });

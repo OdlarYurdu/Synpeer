@@ -11,6 +11,7 @@ const film = require('./film');
 const gpu = require('./gpu');
 const media = require('./media');
 const perfmon = require('./perfmon');
+const shot = require('./shot');
 const { sanitize } = require('../src/lib/diag-lib');
 const updater = require('./updater');
 const { registerWatchIpc } = require('./watch');
@@ -68,6 +69,11 @@ function registerIpc() {
   ipcMain.handle('film-state', (e) => { assertApp(e); return film.filmState(); });
   const inputBudget = rateLimit(FILM_INPUT_PER_SEC);
   ipcMain.on('film-input', (e, ev) => { if (fromApp(e) && inputBudget()) film.forwardInput(ev); });
+
+  // ---- Ekran şəkli ----
+  ipcMain.handle('shot-save', (e, png) => { assertApp(e); return shot.save(png); });
+  ipcMain.handle('shot-view', (e) => { assertApp(e); return shot.view(); });
+  ipcMain.handle('shot-show', (e) => { assertApp(e); return shot.show(); });
 
   // ---- Diaqnostika ----
   const diagBudget = rateLimit(DIAG_PER_SEC);

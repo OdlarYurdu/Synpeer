@@ -4,6 +4,8 @@
 // =====================================================================
 // UI vəziyyəti
 // =====================================================================
+// Düymələr özü gizlənə bilər: film gedir və ya partnyor otaqdadır (tək gözləyəndə hər şey görünür)
+const canHide = () => S.inRoom && !!(S.admitted || S.remoteScreen || S.screenStream || syncOn());
 function render() {
   if (!S.inRoom) return;
   const screen = S.remoteScreen || S.screenStream || null;
@@ -64,7 +66,7 @@ function render() {
   setIcon(el.shareBtn, sharing ? 'share-off' : 'share');
   el.shareLabel.textContent = sharing ? 'Dayandır' : 'Ekranı paylaş';
   el.shareBtn.title = sharing ? 'Paylaşımı dayandır (S)' : 'Ekranı paylaş (S)';
-  if (!screen && !view) document.body.classList.remove('idle');
+  if (!canHide() && document.body.classList.contains('idle')) wake();
 }
 
 // Kamera ↔ film yer dəyişməsi (kiçik pəncərəyə klik və ya P)
@@ -109,7 +111,10 @@ function setSrc(video, stream) {
 }
 
 function setStatus(text, kind) {
-  if (text !== S.statusBase) diag('status:', text);
+  if (text !== S.statusBase) {
+    diag('status:', text);
+    if (kind !== 'ok' && S.inRoom) wake(); // bağlantı problemi gizli paneldə qalmasın
+  }
   S.statusBase = text;
   el.status.className = `status ${kind || ''}`;
   showRetryCountdown();
@@ -156,7 +161,7 @@ function syncInert() {
 function showModal(m) {
   if (m.classList.contains('hidden')) focusBack.set(m, document.activeElement);
   m.classList.remove('hidden');
-  document.body.classList.remove('idle');
+  wake(); // taymer də qurulur: pəncərə bağlanandan sonra düymələr siçansız da gizlənsin
   syncInert();
   if (openModal() === m) m.focus(); // düymədə yox: həmin an yazılan Enter/Space cavab sayılmasın
 }
@@ -197,7 +202,6 @@ el.remoteTile.addEventListener('dblclick', (e) => {
 });
 
 el.camsToggle.onclick = () => toggleCams();
-el.soundBtn.onclick = () => toggleSound();
 el.roomChip.onclick = () => copyText(inviteText(S.room), el.roomChip);
 el.phCode.onclick = () => copyText(inviteText(S.room), el.phCode);
 el.leaveBtn.onclick = leave;
@@ -224,12 +228,11 @@ function toggleCams() {
 function toggleSound() {
   Sound.on = !Sound.on;
   store.set('wp-sound', Sound.on ? '1' : '0');
-  el.soundBtn.setAttribute('aria-pressed', String(Sound.on));
-  setIcon(el.soundBtn, Sound.on ? 'bell' : 'bell-off');
+  el.soundCheck.checked = Sound.on;
   if (Sound.on) Sound.play('msg');
 }
-el.soundBtn.setAttribute('aria-pressed', String(Sound.on));
-setIcon(el.soundBtn, Sound.on ? 'bell' : 'bell-off');
+el.soundCheck.checked = Sound.on;
+el.soundCheck.onchange = () => toggleSound();
 
 function leave() {
   S.leaving = true;

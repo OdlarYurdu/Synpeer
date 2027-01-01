@@ -1,6 +1,6 @@
 // Ehtiyat siqnal kanalı testi: server işləyir / server ölüdür / relay-lər ölüdür / qarışıq
 const { chromium } = require('playwright');
-const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs, human } = require('../env'); // eslint-disable-line no-unused-vars
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const DEAD = 'wss://127.0.0.1:9/peerjs?key=peerjs';
@@ -30,7 +30,7 @@ const localRelays = (ctx) => ctx.routeWebSocket(/^wss:\/\/(offchain\.pub|nos\.lo
   const mk = async (room, name, cfg, local) => {
     const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
     if (local) await localRelays(ctx);
-    const p = await ctx.newPage();
+    const p = human(await ctx.newPage());
     p.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fails++; });
     await p.goto(`${APP_URL}/index.html?room=${room}`);
     await p.waitForFunction(() => S.hasMicDevice !== undefined && window.WPSignal, null, { timeout: 10000 });

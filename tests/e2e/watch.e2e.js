@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { _electron: electron } = require('playwright');
-const { OUT, ROOT, FILM_PORT, FILM_TLS_PORT, electronNetArgs, harness } = require('../env');
+const { OUT, ROOT, FILM_PORT, FILM_TLS_PORT, electronNetArgs, harness, human } = require('../env');
 const { ok, t, fail, done } = harness();
 const ROOM = 'birge-' + Math.random().toString(36).slice(2, 8);
 const FILM = `http://film.test:${FILM_PORT}/filmpage/`;
@@ -21,7 +21,7 @@ async function launch(name) {
       `--host-resolver-rules=MAP film.test 127.0.0.1, MAP www.youtube.com:443 127.0.0.1:${FILM_TLS_PORT}`,
       ...(process.env.WP_TEST_SPKI ? [`--ignore-certificate-errors-spki-list=${process.env.WP_TEST_SPKI}`] : []), ROOT],
   });
-  const win = await app.firstWindow();
+  const win = human(await app.firstWindow());
   win.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fail(); });
   win.on('console', (m) => { if (m.type() === 'error') console.log(name, 'CONSOLE', m.text().slice(0, 200)); });
   await win.setViewportSize?.({ width: 1000, height: 700 }).catch(() => {});
@@ -181,6 +181,20 @@ async function gap(A, B, ms = 2000) {
     await Z(1500);
     const s = await same();
     ok(s.a.p && s.b.p && s.d < 0.021, `Saytın pleyerinə klik → ikisi də dayanır (fərq ${(s.d * 1000).toFixed(1)} ms)`);
+  });
+
+  await t('ekran şəkli', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synpeer-pic-'));
+    dirs.push(dir);
+    await A.app.evaluate(({ app }, d) => app.setPath('pictures', d), dir);
+    await A.win.mouse.move(300, 30); await A.win.mouse.move(320, 20);
+    const view = await A.win.evaluate(() => ({ w: el.watchView.clientWidth * devicePixelRatio, h: el.watchView.clientHeight * devicePixelRatio }));
+    await A.win.click('#shotBtn');
+    await A.win.waitForSelector('.toast.shot');
+    const text = await A.win.textContent('.toast.shot'), f = fs.existsSync(path.join(dir, 'Synpeer')) ? fs.readdirSync(path.join(dir, 'Synpeer')) : [];
+    const b = f.length ? fs.readFileSync(path.join(dir, 'Synpeer', f[0])) : Buffer.alloc(24), w = b.readUInt32BE(16), h = b.readUInt32BE(20);
+    ok(f.length === 1 && Math.abs(w - view.w) < 2 && Math.abs(h - view.h) < 2, `Birgə izləmədə yalnız saytın görüntüsü çəkilir: ${w}x${h}, sahə ${view.w}x${view.h} (${text})`);
+    if (f.length) fs.copyFileSync(path.join(dir, 'Synpeer', f[0]), `${OUT}/v220-watch-shot.png`);
   });
 
   await t('səs və kamera', async () => {

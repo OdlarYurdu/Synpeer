@@ -1,6 +1,6 @@
 // Brauzer E2E — v1.4 (ünsiyyət + görünüş)
 const { chromium } = require('playwright');
-const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs, human } = require('../env'); // eslint-disable-line no-unused-vars
 const ROOM = 'e2etest-' + Math.random().toString(36).slice(2, 8);
 const URL = `${APP_URL}/index.html?room=${ROOM}`;
 let fails = 0;
@@ -14,7 +14,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const ctxs = {};
   const mk = async (name, setup) => {
     const ctx = ctxs[name] || (ctxs[name] = await b.newContext({ viewport: { width: 1280, height: 720 } }));
-    const p = await ctx.newPage();
+    const p = human(await ctx.newPage());
     p.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fails++; });
     p.on('console', (m) => m.type() === 'error' && !/Failed to load resource|WebSocket connection/.test(m.text()) && console.log(name, 'CONSOLE', m.text()));
     await p.goto(URL);
@@ -72,7 +72,12 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     ok((await A.evaluate(() => document.documentElement.dataset.theme)) === 'violet' && acc === '135 80 240', `Bənövşə mövzu tətbiq olunur (${acc})`);
     await A.screenshot({ path: `${SP}/v14-theme-violet.png` });
     await A.click('#themeList button[data-theme="cinema"]');
+    ok(await A.evaluate(() => el.soundCheck.checked && Sound.on && !document.querySelector('#dock #soundBtn')), 'Səs bildirişləri aşağı paneldə yox, ayarlardadır');
+    await A.click('label:has(#soundCheck)');
+    ok(await A.evaluate(() => !Sound.on && store.get('wp-sound') === '0'), 'Açar səs bildirişlərini söndürür və yadda saxlayır');
     await A.click('#settingsBtn');
+    await A.keyboard.press('KeyN');
+    ok(await A.evaluate(() => Sound.on && el.soundCheck.checked && el.osd.textContent.includes('açıq')), 'N düyməsi yenidən açır, açar da dəyişir, ekranda yazılır');
   });
 
   // Typing + oxundu
@@ -219,7 +224,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   await t('recent', async () => {
     const r = JSON.parse(await B.evaluate(() => localStorage.getItem('wp-recent')));
     ok(r[0].room === ROOM && r[0].peer === 'Haci' && r[0].av?.e === '🐼', 'Son otaq + partnyor adı/avatarı yadda saxlanır');
-    const L = await ctxs.Stark.newPage();
+    const L = human(await ctxs.Stark.newPage());
     await L.goto(APP_URL + '/index.html');
     ok(await L.evaluate(() => !document.querySelector('#recentWrap').classList.contains('hidden')), 'Lobby-də "Son otaqlar" görünür');
     ok(/Haci ilə/.test(await L.textContent('#recentList')), 'Siyahıda "Haci ilə"');

@@ -1,6 +1,7 @@
 // Electron E2E — Kino brauzeri (gizli pəncərə, tab capture, səs, siçan/klaviatura ötürmə, arxa fonda dayanmama)
+const fs = require('fs'), os = require('os'), path = require('path');
 const { _electron: electron, chromium } = require('playwright');
-const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs, human } = require('../env'); // eslint-disable-line no-unused-vars
 const ROOM = 'kinotest-' + Math.random().toString(36).slice(2, 8);
 const FILM = FILM_URL + '/';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
@@ -23,7 +24,7 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('http'));
     return w ? w.webContents.executeJavaScript(code) : null;
   }, code);
-  const win = await app.firstWindow();
+  const win = human(await app.firstWindow());
   win.on('console', (m) => { if (m.type() === 'error') console.log('ELECTRON CONSOLE', m.text()); });
   win.on('pageerror', (e) => { console.log('ELECTRON PAGEERROR', e.message); fails++; });
   await win.setViewportSize?.({ width: 1280, height: 800 }).catch(() => {});
@@ -31,7 +32,7 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
   await win.waitForFunction(() => typeof S !== 'undefined' && S.hasMicDevice, null, { timeout: 10000 });
 
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'], proxy: PROXY });
-  const V = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  const V = human(await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage());
   V.on('pageerror', (e) => { console.log('VIEWER PAGEERROR', e.message); fails++; });
 
   await t('qoşulma', async () => {
@@ -262,6 +263,32 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     await V.mouse.move(400, 400); await V.waitForTimeout(300);
     await V.screenshot({ path: `${SP}/v12-kino-viewer.png` });
     ok(true, 'Geri yer dəyişmə işləyir');
+  });
+
+  await t('ekran şəkli', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synpeer-pic-')); // istifadəçinin öz Şəkillər qovluğuna toxunulmur
+    await app.evaluate(({ app: a, clipboard }, d) => { a.setPath('pictures', d); clipboard.clear(); }, dir);
+    const list = () => (fs.existsSync(path.join(dir, 'Synpeer')) ? fs.readdirSync(path.join(dir, 'Synpeer')) : []);
+    const shoot = async (sel) => {
+      const old = list();
+      await win.click(sel);
+      for (let i = 0; i < 80 && list().length === old.length; i++) await win.waitForTimeout(100);
+      await win.waitForSelector('.toast.shot'); await win.waitForTimeout(300);
+      const f = list().find((x) => !old.includes(x));
+      return app.evaluate(async ({ nativeImage, clipboard }, file) => { const i = nativeImage.createFromPath(file), [it] = await clipboard.read(), c = nativeImage.createFromBuffer(Buffer.from(await (await it.getType('image/png')).arrayBuffer())); return { ...i.getSize(), clip: c.getSize(), same: c.toBitmap().equals(i.toBitmap()) }; }, path.join(dir, 'Synpeer', f));
+    };
+    await win.mouse.move(600, 300); await win.mouse.move(620, 320);
+    const v = await win.evaluate(() => ({ w: el.stageVideo.videoWidth, h: el.stageVideo.videoHeight, sw: el.stageVideo.clientWidth }));
+    const r = await shoot('#shotBtn');
+    ok(r.width === v.w && r.height === v.h, `Kino-nun şəkli tam ölçüdə fayla yazılır: ${r.width}x${r.height} (ekranda eni ${v.sw})`);
+    ok(r.clip.width === r.width && r.clip.height === r.height && r.same, 'Eyni şəkil buferdədir (Ctrl+V)');
+    ok(/saxlandı və kopyalandıŞəkillər\\Synpeer · \d+×\d+/.test(await win.textContent('.toast.shot')) && await win.evaluate(() => document.querySelector('.toast.shot img').naturalWidth > 50), 'Bildirişdə yer və kiçik şəkil görünür');
+    await win.screenshot({ path: `${SP}/v220-shot.png` });
+    await win.hover('#remoteTile');
+    const c = await win.evaluate(() => [el.remoteCam.videoWidth, el.remoteCam.videoHeight]);
+    const k = await shoot('#tileShot');
+    ok(k.width === c[0] && k.height === c[1], `Kiçik pəncərədən partnyorun kamerası: ${k.width}x${k.height}`);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   await t('təhlükəsizlik', async () => {

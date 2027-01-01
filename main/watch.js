@@ -9,7 +9,7 @@ const { assertApp, isWebUrl } = require('./security');
 const { cleanTarget, cleanState, cleanAct } = require('./watch-clean');
 
 const ATTACH_MS = 10000;
-let lastInput = 0, lastMove = 0;
+let lastInput = 0, lastMove = 0, restX = NaN, restY = NaN;
 let wanted = null; // { url, at } — pəncərə görünüş istəyib, <webview>-un qoşulması gözlənilir
 
 // <webview> yalnız tətbiqin öz pəncərəsində, yalnız istənildiyi an və yalnız bizim ayarlarla qoşula bilər
@@ -50,6 +50,11 @@ const dropWanted = () => { wanted = null; };
 function onInput(_e, ev) {
   const t = Date.now();
   if (ev.type === 'mouseDown' || ev.type === 'rawKeyDown' || ev.type === 'keyDown') lastInput = t;
+  if (ev.type === 'mouseLeave' || ev.type === 'mouseEnter') return;
+  if (ev.type === 'mouseMove') { // yerində titrəyən siçan hərəkət sayılmır (controls.js-dəki kimi)
+    if (Math.hypot(ev.x - restX, ev.y - restY) < 4) return;
+    restX = ev.x; restY = ev.y;
+  }
   if (t - lastMove > 400) { lastMove = t; toWin('watch-input'); } // düymələr siçan filmin üstündə olanda da görünsün
 }
 

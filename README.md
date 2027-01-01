@@ -34,9 +34,10 @@
 - 🎚️ **Axıcı görüntü**: kompüter və ya internet çatdırmayanda ölçü özü kiçilir, düzələndə geri qalxır.
 - 🔑 **Google girişi**: Kino brauzerində YouTube hesabına daxil olmaq olar (eksperimental).
 - 📹 **Kameralar** yuxarıda görünür. Siçanla dartıb filmin üstündə istədiyin yerə qoy, küncündən dartıb böyüt; ↩ düyməsi yuxarı zolağa qaytarır. Hərə öz ekranını düzür. Kameraya klik etsən, film ilə yerini dəyişir.
+- 📸 **Ekran şəkli**: aşağı paneldəki 📷 düyməsi (`E`) yalnız görüntünü — filmi, paylaşılan ekranı və ya partnyorun kamerasını — tam ölçüdə çəkir (Birgə izləmədə pəncərədə göründüyü ölçüdə). Şəkil **Şəkillər\Synpeer** qovluğuna yazılır və kopyalanır (Ctrl+V).
 - 🔊 **Səs**: pleyer panelindəki slayder filmin səsini yalnız səndə dəyişir, 200 %-ə qədər qaldırır (Birgə izləmədə 100 %-ə qədər).
 - 💬 **Çat**: mesajlar film üstündə görünür. Orada "yazır…", ✓✓, emoji, reaksiyalar, 🎉 konfeti, 💕 ürək yağışı var.
-- 🎨 **Mövzular və avatar** üçün 🎚️ düyməsini bas.
+- 🎨 **Mövzular və səs bildirişləri** 🎚️ panelindədir, avatar giriş ekranında seçilir.
 - 🛟 **Server çöksə də qoşulursunuz**, çünki ehtiyat bağlantı yolu var.
 - ⬆️ **Avtomatik yeniləmə**: yeni versiya hazır olanda **"Yenidən başlat"** zolağı çıxır.
 
@@ -52,6 +53,7 @@
 | `C` / `Enter` | Çat / film üstündə tez mesaj |
 | `1`–`8`, `9`, `0` | Reaksiyalar, konfeti, ürəklər |
 | `R` / `D` / `N` | Reaksiya paneli / partnyoru dürt / tətbiqin səsləri |
+| `E` | Görüntünün şəklini çək |
 | `P` / `K` | Kamera ⇄ film / kameraları gizlət |
 | `?` | Bütün qısayollar |
 

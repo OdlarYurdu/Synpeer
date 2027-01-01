@@ -50,4 +50,18 @@ function testCert() {
   return { key: fs.readFileSync(key), cert: pem, spki };
 }
 
-module.exports = { ROOT, OUT, APP_PORT, FILM_PORT, FILM_TLS_PORT, TLS_HOSTS, APP_URL, FILM_URL, PROXY, electronNetArgs, harness, testCert };
+// Düymələr özü gizlənir, Playwright isə siçanı tərpətməzdən əvvəl düymənin basıla bildiyini gözləyir: insan kimi əvvəl siçan tərpənir
+function human(p) {
+  let n = 0;
+  for (const name of ['click', 'dblclick', 'hover']) {
+    const orig = p[name].bind(p);
+    p[name] = async (...a) => {
+      // Görünürsə, vaxtı təzələnir: yoxlama ilə klik arasında gizlənməsin
+      if (await p.evaluate(() => { const i = document.body.classList.contains('idle'); if (!i && typeof wake === 'function') wake(); return i; }).catch(() => false)) { n = (n + 1) % 2; await p.mouse.move(420 + n * 30, 330 + n * 20); }
+      return orig(...a);
+    };
+  }
+  return p;
+}
+
+module.exports = { human, ROOT, OUT, APP_PORT, FILM_PORT, FILM_TLS_PORT, TLS_HOSTS, APP_URL, FILM_URL, PROXY, electronNetArgs, harness, testCert };

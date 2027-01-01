@@ -86,7 +86,7 @@ for (const [name, tile] of CAM_TILES) {
   const grip = tile.querySelector('.resize-grip'), home = tile.querySelector('.tile-home');
   let dragged = false; // bu jest daşımadır (klik deyil)
   tile.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || Cams.busy || e.target === grip || home.contains(e.target)) return;
+    if (e.button !== 0 || Cams.busy || e.target === grip || e.target.closest('button')) return;
     e.preventDefault(); // mətn/şəkil dartılması başlamasın
     if (anyPopOpen()) togglePop(null, null, false); // preventDefault mousedown-u da kəsir, panellər isə onunla bağlanır
     dragged = false;
@@ -103,7 +103,6 @@ for (const [name, tile] of CAM_TILES) {
     }, () => {
       if (!dragged) return;
       Cams.busy = null;
-      hoverChrome = false; // siçan kameranın üstündə qalıb: düymələr yenə özü gizlənə bilsin
       wake();
       tile.classList.remove('dragging');
       camsSave(name);

@@ -168,6 +168,7 @@ function toggleChat(force) {
   const open = force ?? !el.room.classList.contains('chat-open');
   el.room.classList.toggle('chat-open', open);
   el.chatBtn.setAttribute('aria-pressed', String(open));
+  if (!open && !el.emojiPop.classList.contains('hidden')) setPops(null, false); // bağlı çatın arxasında açıq qalmasın
   if (open) {
     S.unread = 0;
     el.unread.classList.add('hidden');

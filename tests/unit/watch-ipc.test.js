@@ -115,7 +115,15 @@ test('keçid: klikdən sonrakı ilk keçid istifadəçinindir, sonrakı yönlən
   Date.now = () => now;
   const go = (u) => { v.wc.emit('did-navigate', {}, u); return v.out('watch-nav').at(-1); };
   assert.strictEqual(go('https://a.example/1').user, false);
-  v.wc.emit('input-event', {}, { type: 'mouseMove' });
+  v.wc.emit('input-event', {}, { type: 'mouseLeave', x: 5, y: 5 });
+  assert.strictEqual(v.out('watch-input').length, 0, 'siçanın çıxması hərəkət deyil');
+  v.wc.emit('input-event', {}, { type: 'mouseMove', x: 300, y: 200 });
+  assert.strictEqual(v.out('watch-input').length, 1);
+  now += 1000;
+  v.wc.emit('input-event', {}, { type: 'mouseMove', x: 301, y: 201 });
+  assert.strictEqual(v.out('watch-input').length, 1, 'titrəmə düymələri gətirmir');
+  v.wc.emit('input-event', {}, { type: 'mouseMove', x: 306, y: 204 });
+  assert.strictEqual(v.out('watch-input').length, 2);
   assert.strictEqual(go('https://a.example/2').user, false, 'siçanın tərpənməsi klik deyil');
   v.wc.emit('input-event', {}, { type: 'mouseDown' });
   now += 1000;

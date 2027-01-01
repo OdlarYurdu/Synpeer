@@ -43,6 +43,12 @@ contextBridge.exposeInMainWorld('desktop', {
     onBlocked: (cb) => { ipcRenderer.on('watch-blocked', () => cb()); },
     onEsc: (cb) => { ipcRenderer.on('watch-esc', () => cb()); },
   },
+  // Ekran şəkli: görüntünün PNG-si gedir, yerini və adını main seçir
+  shot: {
+    save: (png) => ipcRenderer.invoke('shot-save', png),
+    view: () => ipcRenderer.invoke('shot-view'),
+    show: () => ipcRenderer.invoke('shot-show'),
+  },
   // Kino brauzeri
   film: {
     open: (url, hd) => ipcRenderer.invoke('film-open', String(url), typeof hd === 'boolean' ? hd : undefined),

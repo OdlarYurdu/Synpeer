@@ -1,7 +1,7 @@
 // Electron E2E — HiDPI / tam ekran: partnyorun siçanı (normallaşdırılmış koordinat) saytda düz hədəfə düşürmü?
 // WP_DSF=1,2.5 (vergüllə). 2.5 üçün böyük virtual ekran lazımdır: xvfb-run -s "-screen 0 3840x2400x24"
 const { _electron: electron } = require('playwright');
-const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs, human } = require('../env'); // eslint-disable-line no-unused-vars
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 async function run(dsf) {
@@ -10,7 +10,7 @@ async function run(dsf) {
     args: ['--no-sandbox', `--force-device-scale-factor=${dsf}`, '--use-fake-device-for-media-stream', '--proxy-bypass-list=*', ROOT],
     cwd: ROOT,
   });
-  const win = await app.firstWindow();
+  const win = human(await app.firstWindow());
   await win.waitForSelector('#joinBtn');
   await win.evaluate(() => window.desktop.film.open('http://127.0.0.1:8766/fs/'));
   await win.waitForTimeout(1500);

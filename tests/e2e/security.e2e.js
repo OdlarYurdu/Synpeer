@@ -2,7 +2,7 @@
 // icazəli əmrlərlə idarə edir, çatda HTML işləmir; Nostr: saxta/köhnə/təkrar/başqa otağın hadisələri atılır.
 'use strict';
 const { chromium } = require('playwright');
-const { APP_URL, PROXY, harness } = require('../env');
+const { APP_URL, PROXY, harness, human } = require('../env');
 const { ok, t, done } = harness();
 const DEAD = 'wss://127.0.0.1:9/peerjs?key=peerjs';
 
@@ -33,7 +33,7 @@ const FAKE_RELAY = () => {
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], proxy: PROXY });
   const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
   await ctx.addInitScript(FAKE_RELAY);
-  const p = await ctx.newPage();
+  const p = human(await ctx.newPage());
   p.on('pageerror', (e) => ok(false, 'PAGEERROR ' + e.message));
   const room = 'sec-' + Math.random().toString(36).slice(2, 8);
   await p.goto(`${APP_URL}/index.html?room=${room}`);

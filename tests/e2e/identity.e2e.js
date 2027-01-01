@@ -2,7 +2,7 @@
 // ekran paylaşma, dolu otaq və pəncərələrdə klaviatura
 'use strict';
 const { chromium } = require('playwright');
-const { APP_URL, PROXY, harness } = require('../env');
+const { APP_URL, PROXY, harness, human } = require('../env');
 const { ok, t, fail, done } = harness();
 const ROOM = 'kimlik-' + Math.random().toString(36).slice(2, 8);
 
@@ -13,7 +13,7 @@ const ROOM = 'kimlik-' + Math.random().toString(36).slice(2, 8);
   });
   const open = async (name, ctx) => {
     ctx ||= await b.newContext({ viewport: { width: 1280, height: 720 } });
-    const p = await ctx.newPage();
+    const p = human(await ctx.newPage());
     p.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fail(); });
     await p.goto(`${APP_URL}/index.html?room=${ROOM}`);
     await p.waitForFunction(() => S.hasMicDevice, null, { timeout: 10000 });

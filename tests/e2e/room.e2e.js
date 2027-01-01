@@ -1,6 +1,6 @@
 // Brauzer E2E — v1.2 (Meet layout, yer dəyişmə, kamera keyfiyyəti, qısayollar, şəbəkə bərpası)
 const { chromium } = require('playwright');
-const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs } = require('../env'); // eslint-disable-line no-unused-vars
+const { OUT: SP, ROOT, APP_URL, FILM_URL, PROXY, electronNetArgs, human } = require('../env'); // eslint-disable-line no-unused-vars
 const ROOM = 'e2etest-' + Math.random().toString(36).slice(2, 8);
 const URL = `${APP_URL}/index.html?room=${ROOM}`;
 let fails = 0;
@@ -13,7 +13,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   });
   const mk = async (name, opts = {}) => {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: opts.dsf || 1 });
-    const p = await ctx.newPage();
+    const p = human(await ctx.newPage());
     p.on('pageerror', (e) => { console.log(name, 'PAGEERROR', e.message); fails++; });
     p.on('console', (m) => m.type() === 'error' && !/Failed to load resource|WebSocket connection/.test(m.text()) && console.log(name, 'CONSOLE', m.text()));
     if (opts.before) await opts.before(p);
@@ -122,7 +122,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     const l = await box('#localTile');
     await drag(l.x + 20, l.y + 40, 5000, 5000);
     const c2 = await box('#remoteTile');
-    ok(await B.evaluate(() => !anyPopOpen() && !hoverChrome) && Math.abs(c2.y - c.y) < 2 && Math.abs(c2.x - c.x) < 2, 'Daşıyanda açıq panel bağlanır, zolaq daralanda o biri kamera yerində qalır');
+    ok(await B.evaluate(() => !anyPopOpen() && canIdle()) && Math.abs(c2.y - c.y) < 2 && Math.abs(c2.x - c.x) < 2, 'Daşıyanda açıq panel bağlanır, zolaq daralanda o biri kamera yerində qalır');
     const [m, dock, film] = [await box('#localTile'), await box('#dock'), await box('#stageVideo')];
     ok(m.b <= dock.y + 1 && m.r <= film.r && m.b > film.b - 20, 'Öz kameram küncə dirənir, düymələrin üstünə düşmür');
     ok(film.h > film0.h + 30, `Yuxarı zolaq boşaldı → film böyüdü (${Math.round(film0.h)} → ${Math.round(film.h)}px)`);
@@ -188,7 +188,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   });
   // 9. PeerJS serveri asılı qalır → ehtiyat kanal (Nostr) ilə yenə də qoşulur
   await t('kamera açılmamış giriş', async () => {
-    const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    const p = human(await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage());
     await p.addInitScript(() => { const o = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => { await new Promise((r) => setTimeout(r, 2500)); return o(c); }; });
     await p.goto(`${APP_URL}/index.html?room=${ROOM}-gec`);
     await p.fill('#nameInput', 'Gec'); await p.click('#joinBtn');
@@ -225,7 +225,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   // 11. Brauzerin "şəbəkə dəyişdi" siqnalı (YouTube oynayanda sürət təxmini dəyişir) sağlam bağlantını qırmamalıdır
   await t('şəbəkə siqnalı sağlam bağlantını qırmır', async () => {
     const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
-    const H = await ctx.newPage();
+    const H = human(await ctx.newPage());
     await H.goto(URL.replace(ROOM, ROOM + '-solo'));
     await H.waitForFunction(() => S.hasMicDevice, null, { timeout: 10000 });
     await H.fill('#nameInput', 'Solo');
