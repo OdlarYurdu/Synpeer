@@ -197,7 +197,7 @@ test('düzələndə geri qalxır; qalxma alınmasa növbəti cəhd gecikir (yell
   assert.strictEqual(run(d, OK30, 60, t2).to, 0);
 });
 
-// ---------- 2.1.9: 2.1.8-in real hesabatı (i3 noutbuk, 24 FPS-lik film) ----------
+// ---------- 2.1.9: real ölçmələr (24 FPS-lik film) ----------
 test('24 FPS-lik film: kodlama kadr vaxtına sığırsa, ölçü boş yerə kiçilmir', () => {
   for (const encMs of [31.9, 33, 36.4, 37.9]) {
     const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };

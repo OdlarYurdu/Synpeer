@@ -14,7 +14,7 @@ const { S, filmAlive, toWin } = require('./state');
 // Partnyor da bunu işlədir — ona klaviatura/siçan yox, yalnız oynat/dayandır/irəli-geri verilir.
 // ---------------------------------------------------------------------------
 const MEDIA_ACTIONS = new Set(['get', 'toggle', 'play', 'pause', 'seek', 'seekTo']);
-// Əsas video (v) və sahəsi (best): ən böyük görüntülü video. Bəzi pleyerlər (ok.ru) onu shadow DOM-da gizlədir, səhifədə isə
+// Əsas video (v) və sahəsi (best): ən böyük görüntülü video. Bəzi pleyerlər onu shadow DOM-da gizlədir, səhifədə isə
 // yalnız görüntüsüz yoxlama videosu qalır — onda gizli qatlara da baxılır
 const FIND = `const vids = [...document.querySelectorAll('video')];
   if (!vids.some((x) => x.videoWidth > 0)) {
