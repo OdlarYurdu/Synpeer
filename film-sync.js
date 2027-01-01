@@ -38,6 +38,7 @@ let refused = 0;
 let jumps = 0; // bir əmrdə dayanmış videonu yerinə qaytarma cəhdləri (sarına bilməyən yayımda sonsuz dövr olmasın)
 let vol = null; // tətbiqin səs slayderi; yalnız dəyişəndə tətbiq olunur
 let others = []; // səhifədəki digər videolar
+let deep = [], deepAt = -Infinity; // shadow DOM-dakı videolar; bütün səhifəni gəzmək ağırdır, ona görə saniyədə ən çox 2 dəfə
 let source = 0; // pleyerin yüklədiyi videonun sıra nömrəsi (eyni uzunluqlu növbəti seriya bundan bilinir)
 
 const now = () => performance.now();
@@ -53,14 +54,14 @@ let base = 0; // bu səhifədəki filmin uzunluğu (0 — hələ bilinmir)
 let odd = null; // başqa uzunluqlu video: { d, at }
 const YT_AD = '.html5-video-player.ad-showing';
 // Reklam filmin üstündə ayrıca videoda gedir: filmin çox hissəsini örtən, oynayan, qısa video. Fon videosu (loop, görünməyən və ya
-// filmin altındakı) reklam deyil
+// filmin altındakı) və görüntüsüz yoxlama videosu reklam deyil
 function coverAd() {
   if (!T?.d || !video || !others.length) return false;
   const f = video.getBoundingClientRect(), area = f.width * f.height;
   if (!(area > 0)) return false;
   const stack = document.elementsFromPoint((f.left + f.right) / 2, (f.top + f.bottom) / 2), own = stack.indexOf(video);
   return others.some((x) => {
-    if (x.isConnected === false || x.paused || x.ended || !(x.readyState > 1) || !Number.isFinite(x.duration) || !differs(x.duration, T.d) || x.duration > 600 || x.loop) return false;
+    if (!(x.videoWidth > 0) || x.isConnected === false || x.paused || x.ended || !(x.readyState > 1) || !Number.isFinite(x.duration) || !differs(x.duration, T.d) || x.duration > 600 || x.loop) return false;
     if (x.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
     const at = stack.indexOf(x);
     if (at < 0 || (own >= 0 && own < at)) return false;
@@ -92,15 +93,18 @@ function dropVideo() {
 }
 function findVideo() {
   if (video?.isConnected === false) dropVideo();
-  let best = 0, v = null;
+  let best = 0, v = null, pic = false;
   const vids = [...document.querySelectorAll('video')];
   // Bəzi pleyerlər videonu shadow DOM-da gizlədir (media.js də belə axtarır)
-  const walk = (root, depth) => { if (depth > 4) return; for (const n of root.querySelectorAll('*')) if (n.shadowRoot) { vids.push(...n.shadowRoot.querySelectorAll('video')); walk(n.shadowRoot, depth + 1); } };
-  if (!vids.length) walk(document, 0);
+  const walk = (root, depth) => { if (depth > 4) return; for (const n of root.querySelectorAll('*')) if (n.shadowRoot) { deep.push(...n.shadowRoot.querySelectorAll('video')); walk(n.shadowRoot, depth + 1); } };
+  if (!vids.some((x) => x.videoWidth > 0)) {
+    if (now() - deepAt >= 500) { deepAt = now(); deep = []; walk(document, 0); }
+    vids.push(...deep.filter((x) => x.isConnected !== false));
+  }
   for (const x of vids) {
-    const r = x.getBoundingClientRect();
+    const r = x.getBoundingClientRect(), p = x.videoWidth > 0; // görüntüsüz yoxlama videosu film sayılmasın
     const a = Math.max(0, r.width) * Math.max(0, r.height);
-    if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
+    if (a > 0 && (p === pic ? a > best : p) && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; pic = p; }
   }
   others = vids.filter((x) => x !== (v || video));
   if (v === video || !v) return;

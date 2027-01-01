@@ -389,7 +389,7 @@ test('pleyer videonu dəyişəndə (dublyaj) köhnə video görünmədən oynama
   // İkinci, böyük video birincinin yanında görünür
   s = await start(F); pg = s.B.view;
   const first = pg.video;
-  const big = { readyState: 4, duration: 5000, currentTime: 0, seeking: false, playbackRate: 1, volume: 1, paused: true, isConnected: true, getBoundingClientRect: box(500), addEventListener() {}, removeEventListener() {}, buffered: { length: 0 },
+  const big = { readyState: 4, videoWidth: 1920, duration: 5000, currentTime: 0, seeking: false, playbackRate: 1, volume: 1, paused: true, isConnected: true, getBoundingClientRect: box(500), addEventListener() {}, removeEventListener() {}, buffered: { length: 0 },
     play: async () => { big.paused = false; }, pause: () => { big.paused = true; } };
   pg.videos = [first, big]; await s.run(2000);
   assert.ok(first.paused);

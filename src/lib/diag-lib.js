@@ -493,13 +493,15 @@
       const film = v((_m, s) => s.yt?.presentedFps), avail = v((m) => m.net?.availOutKbps), rtt = v((m) => m.net?.rttMs), loss = v((m) => m.remoteView?.lossPct);
       const lastS = outs.at(-1), ov = sc(lastS).out.video, q = lastS.media.quality;
       const wanted = lastS.media.capture?.targetFps || 30, target = Math.min(wanted, q?.fps || wanted); // tənzimləyici 60 → 30 edibsə, ölçü 30-dur
+      const pace = Math.round(Math.max(film ?? 0, cap ?? 0)); // 24 FPS-lik filmin öz tempi; film 30-dur, 24 tutulursa, 30-dur
+      const beat = target <= 30 && pace >= 23 ? Math.min(target, Math.max(24, pace)) : target;
       const bw = outs.filter((s) => sc(s).out.video.qualityLimitationReason === 'bandwidth').length / outs.length;
       const rx = dist(outs.map((s) => s.media.quality?.rx && s.media.quality.rx.recv >= 10 ? s.media.quality.rx.dec / s.media.quality.rx.recv : undefined))?.med ?? null;
       if (film !== null && film < 20) add('warn', 'film', 'Filmin özü saytda az kadrla oynayır — paylaşım bundan sürətli ola bilməz.', `filmdə ${film} fps`);
       if (cap !== null && film !== null && film >= 20 && low(cap, Math.min(film, target), 0.75)) add('bad', 'tutma', 'Görüntü tutulanda kadrlar itir: videokart (GPU) çatdırmır.', `filmdə ${film} fps, tutulan ${cap} fps`);
       else if (cap !== null && film === null && cap < 20) add('info', 'tutma', 'Tutulan görüntü az dəyişir (statik ekranda bu normaldır; film oynayırdısa, GPU çatdırmır).', `tutulan ${cap} fps`);
       if (ov.powerEfficientEncoder === false) add('warn', 'kodlama', 'Video prosessorda (proqramla) kodlanır, videokartda yox — yük çoxdur.', `${ov.encoderImplementation || '?'} · ${ov.codec || '?'}`);
-      if (encMs !== null && encMs > 900 / target) add('bad', 'kodlama', 'Kodlayıcı bir kadra həddən çox vaxt sərf edir.', `${encMs} ms/kadr, ${target} fps üçün ən çox ${Math.round(1000 / target)} ms`);
+      if (encMs !== null && encMs > 900 / beat) add('bad', 'kodlama', 'Kodlayıcı bir kadra həddən çox vaxt sərf edir.', `${encMs} ms/kadr, ${beat} fps üçün ən çox ${Math.round(1000 / beat)} ms`);
       else if (cap >= 10 && low(sent, Math.min(cap, target), 0.8)) add('bad', bw > 0.3 ? 'şəbəkə' : 'kodlama', bw > 0.3 ? 'Göndərmə sürəti çatmır, kadrlar atılır.' : 'Tutulan kadrların bir hissəsi kodlanmır.', `tutulan ${cap} → göndərilən ${sent} fps`);
       if (bw > 0.3) add('bad', 'şəbəkə', 'Göndərməni internet məhdudlaşdırır.', `vaxtın ${Math.round(bw * 100)}%-i "bandwidth", mövcud çıxış ${avail ?? '?'} kbps`);
       if (loss !== null && loss > 3) add('bad', 'şəbəkə', 'Paketlər itir.', `itki ${loss}%`);

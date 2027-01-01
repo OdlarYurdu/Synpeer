@@ -150,7 +150,7 @@ if (hasFilm) {
     if (syncOn()) { pickVideo(st); return; }
     if (!mediaLocal()) { if (M.st && !mediaRemote()) setMedia(null); return; }
     setMedia(st);
-    if (st?.ok) filmFpsSync(st.fps);
+    if (st?.ok) filmFpsSync(st.fps, st.rate);
     send({ type: 'fm', ok: !!st?.ok, t: st?.t, d: st?.d, p: !!st?.paused });
   });
   // Video ilişəndə (YouTube "Something went wrong") Kino səhifəni özü yeniləyib eyni yerdən davam edir

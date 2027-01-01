@@ -3,13 +3,14 @@
 // Partnyorun dekoderi çatdırmırsa, o tərəf bunu 'vq' mesajı ilə bildirir (yalnız iki ədəd: alınan və açılan fps).
 'use strict';
 
-const Q = { ctl: null, pc: null, base: null, key: '', film: false, rx: null, rxAt: 0, why: null, lowSince: 0, warned: false, changes: 0, busy: false, filmFps: 30, fpsBusy: false, rate: null };
+const Q = { ctl: null, pc: null, base: null, key: '', film: false, rx: null, rxAt: 0, why: null, lowSince: 0, soft: false, warned: false, changes: 0, busy: false, filmFps: 30, native: null, fpsBusy: false, rate: null };
 const shareFps = () => (store.get('wp-fps') === '60' ? 60 : 30); // istifadəçinin icazə verdiyi ən çox
 const captureFps = (film = S.filmShare) => (film ? Q.filmFps : shareFps());
 
 // Kino 30 FPS ilə tutulur; 60 yalnız istifadəçi icazə veribsə və videonun özü 60 FPS-dirsə (main/media.js ölçür).
 // Tutmanın sürəti paylaşım dayanmadan dəyişir.
-async function filmFpsSync(videoFps) {
+async function filmFpsSync(videoFps, rate) {
+  Q.native = rate > 0 ? rate : null; // filmin öz kadr sürəti (24, 25, 30…); bilinmirsə, tutma sürətinə baxılır
   const track = S.filmShare && S.screenStream?.getVideoTracks()[0];
   const want = videoFps === 60 ? shareFps() : 30;
   if (!track || Q.fpsBusy || want === Q.filmFps) return;
@@ -27,7 +28,7 @@ async function filmFpsSync(videoFps) {
 function qualityStart(pc) {
   if (Q.pc === pc) return;
   const s = S.screenStream?.getVideoTracks()[0]?.getSettings() || {};
-  Object.assign(Q, { pc, film: S.filmShare, base: null, key: '', rx: null, rxAt: 0, why: null, lowSince: 0, changes: 0, rate: QualityLib.bitrate() });
+  Object.assign(Q, { pc, film: S.filmShare, base: null, key: '', rx: null, rxAt: 0, why: null, lowSince: 0, soft: false, changes: 0, rate: QualityLib.bitrate() });
   qualityLadder(s.width || (filmHD ? 1920 : 1600), s.height || (filmHD ? 1080 : 900));
 }
 function qualityStop() { Q.ctl = Q.pc = Q.base = null; Q.key = ''; }
@@ -37,10 +38,11 @@ function qualityLadder(w, h, fpsOnly = false) {
   Q.base = { w, h };
   Q.key = `${w}x${h}`;
   const rungs = QualityLib.ladder(w, h, captureFps());
-  let i = QualityLib.startIndex(rungs, { hw: preferH264, cores: navigator.hardwareConcurrency });
+  const first = QualityLib.startIndex(rungs, { hw: preferH264, cores: navigator.hardwareConcurrency });
+  let i = first;
   // Paylaşılan pəncərə ölçüsünü və ya film kadr sürətini dəyişib: tapılmış pillə (hündürlük) saxlanılır
   if (cur) i = QualityLib.reindex(rungs, cur, { index, start: i, hw: preferH264, fpsOnly });
-  Q.ctl = QualityLib.controller(rungs, i);
+  Q.ctl = QualityLib.controller(rungs, i, Q.ctl?.goalIn(rungs, first) ?? null);
   qualityRate();
   qualityApply();
 }
@@ -90,13 +92,13 @@ function qualityTick(media) {
   if (cap?.w > 0 && cap?.h > 0 && `${cap.w}x${cap.h}` !== Q.key) { qualityLadder(cap.w, cap.h); return; }
   const m = {
     cap: cap?.capFps, sent: out?.sentFps, encMs: out?.encMs, limit: out?.qualityLimitationReason, avail: sc.net?.availOutKbps,
-    rx: Q.rx && Date.now() - Q.rxAt < 5000 ? Q.rx : null, playing: Q.film && !!M.st && !M.st.paused,
+    rx: Q.rx && Date.now() - Q.rxAt < 5000 ? Q.rx : null, playing: Q.film && !!M.st && !M.st.paused, film: Q.film ? Q.native : null,
   };
   const now = performance.now();
   const ch = Q.ctl.tick(m, now);
   if (ch) {
     Q.changes++;
-    if (ch.why !== 'recovered' && ch.why !== 'no-gain') Q.why = ch.why; // son həqiqi səbəb qalır
+    if (ch.why !== 'recovered' && ch.why !== 'no-gain') { Q.why = ch.why; Q.soft = !!ch.soft; } // son həqiqi səbəb qalır
     const r = Q.ctl.rung;
     qualityRate();
     dEvent('quality-step', { h: Math.round(r.h), fps: r.fps, why: ch.why, m });
@@ -109,11 +111,12 @@ function qualityTick(media) {
   if (qualityRate(m.avail)) { dEvent('quality-rate', { kbps: Q.rate.kbps, avail: m.avail }); qualityApply(); }
   const r = Q.ctl.rung;
   media.quality = { h: Math.round(r.h), fps: r.fps, maxKbps: Q.rate.kbps, step: Q.ctl.index, why: Q.why, changes: Q.changes, src: Q.key, rx: m.rx };
-  // Keyfiyyət 15 san-dən çox aşağıdırsa, səbəb və çarə bir dəfə yazılır
+  // Keyfiyyət 15 san-dən çox aşağıdırsa, səbəb və çarə bir dəfə yazılır. Film yenicə başlayıbsa, internet təxmini
+  // düzəlsin deyə 1 dəqiqə gözlənilir: yaxşı internetdə "sürət çatmır" yazılmasın
   const low = Q.ctl.index > 0 && r.h <= 560;
   if (!low) { Q.lowSince = 0; return; }
   Q.lowSince ||= now;
-  if (Q.warned || now - Q.lowSince < 15000) return;
+  if (Q.warned || now - Q.lowSince < (Q.soft ? 60000 : 15000)) return;
   Q.warned = true;
   const size = `${Math.round(r.h)}p`;
   sys({

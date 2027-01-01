@@ -197,6 +197,115 @@ test('düzələndə geri qalxır; qalxma alınmasa növbəti cəhd gecikir (yell
   assert.strictEqual(run(d, OK30, 60, t2).to, 0);
 });
 
+// ---------- 2.1.9: 2.1.8-in real hesabatı (i3 noutbuk, 24 FPS-lik film) ----------
+test('24 FPS-lik film: kodlama kadr vaxtına sığırsa, ölçü boş yerə kiçilmir', () => {
+  for (const encMs of [31.9, 33, 36.4, 37.9]) {
+    const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+    const m = { cap: 24, sent: 24, avail: 12000, playing: true };
+    run(c, { ...m, encMs: 14 }, 60, clock);
+    assert.strictEqual(run(c, { ...m, encMs, cap: 24.3, sent: 23.4 }, 600, clock), null, `${encMs} ms`);
+  }
+});
+test('30 FPS-lik filmdə və həqiqi yüklənmədə ölçü yenə kiçilir', () => {
+  for (const [cap, sent, encMs] of [[30, 28, 36], [24, 24, 74], [24, 17, 41], [23, 18, 45]]) {
+    const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+    run(c, { cap: cap > 25 ? 30 : 24, sent: cap > 25 ? 30 : 24, encMs: 12, avail: 12000, playing: true }, 60, clock);
+    assert.strictEqual(run(c, { cap, sent, encMs, avail: 12000, playing: true }, 60, clock)?.why, 'cpu', `${cap}/${sent}/${encMs}`);
+  }
+});
+test('24 FPS-lik filmdə kiçiltmə kömək edibsə, geri qaytarılmır', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+  run(c, { cap: 24, sent: 24, encMs: 12, avail: 12000, playing: true }, 60, clock);
+  const log = live(c, (r) => (r.h > 1000 ? { cap: 24, sent: 17, encMs: 58, avail: 12000, playing: true } : { cap: 24, sent: 24, encMs: 30, avail: 12000, playing: true }), 60, clock);
+  assert.deepStrictEqual(log.map((x) => x.why), ['cpu']);
+});
+test('pace: 24/25/30 tanınır, geri qalan tutma film tempi sayılmır, 60 FPS-lik pillə dəyişmir', () => {
+  const beat = (caps, rung = { fps: 30 }) => { const p = Ql.pace(); caps.forEach((c) => p.push(c)); return p.beat(rung); };
+  const fill = (f) => Array.from({ length: 40 }, (_, i) => f + (i % 5 === 0 ? -2 : i % 7 === 0 ? 1 : 0));
+  assert.strictEqual(beat(fill(24)), 24);
+  assert.strictEqual(beat(fill(25)), 25);
+  assert.strictEqual(beat(fill(30)), 30);
+  assert.strictEqual(beat(fill(19)), 30);
+  assert.deepStrictEqual([beat([]), beat([24]), beat([17])], [30, 24, 30], 'ilk saniyə');
+  const p = Ql.pace(); p.push(24);
+  assert.deepStrictEqual([p.beat({ fps: 30 }, 30), p.beat({ fps: 30 }, 23.98), p.beat({ fps: 30 }, 12)], [30, 24, 24], 'pleyerin dediyi üstündür');
+  assert.strictEqual(beat(fill(24), { fps: 60 }), 60);
+});
+test('24 FPS-lik film ağır kodlama ilə başlayır (isinmə yoxdur): ölçü bir dəfə də kiçilmir', () => {
+  for (const encMs of [33, 36, 39]) for (const pow of [1, 2]) {
+    const c = Ql.controller(Ql.ladder(1920, 1080));
+    assert.deepStrictEqual(live(c, (r) => ({ cap: 24, sent: 24, encMs: encMs * (r.h / 1080) ** pow, avail: 12000, playing: true }), 600, { t: 0 }), [], `${encMs} ms`);
+  }
+});
+test('30 FPS-lik film 24 kadrla tutulur: pleyer 30 deyirsə, yüklənmə gizlənmir; reklamdan sonra 24-lük film boş yerə kiçilmir', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+  const log = live(c, (r) => (r.h > 1000 ? { cap: 24, sent: 24, encMs: 36, avail: 12000, playing: true, film: 30 } : { cap: 30, sent: 30, encMs: 22, avail: 12000, playing: true, film: 30 }), 30, clock);
+  assert.deepStrictEqual(log.map((x) => x.why), ['cpu']);
+  const d = Ql.controller(Ql.ladder(1920, 1080)), t2 = { t: 0 };
+  live(d, () => ({ cap: 30, sent: 30, encMs: 25, avail: 12000, playing: true, film: 30 }), 40, t2);
+  assert.deepStrictEqual(live(d, () => ({ cap: 24, sent: 24, encMs: 34, avail: 12000, playing: true, film: 24 }), 300, t2), []);
+});
+// Real gediş: dayanmış səhifə, sonra film; təxmin 600 kbps-dən ~40 saniyəyə 9 Mbps-ə qalxır
+const wake = (c, clock, grow) => {
+  let est = 600;
+  run(c, { cap: 1, sent: 1, encMs: 10, avail: est, playing: false }, 120, clock);
+  return live(c, (r) => { est = Math.min(grow ? 15000 : 600, est * (grow ? 1.07 : 1)); const okBw = est >= r.need; return { cap: 24, sent: okBw ? 24 : 3, encMs: 14, limit: 'none', avail: est, playing: true }; }, 600, clock);
+};
+test('hərəkətsiz səhifədən sonra film: ölçü müvəqqəti düşür və 1 dəqiqəyə tam qayıdır', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 }, log = wake(c, clock, true);
+  assert.ok(log[0].why === 'network' && log[0].soft, JSON.stringify(log));
+  assert.strictEqual(c.index, 0);
+  assert.ok(log.at(-1).sec <= 60, `${log.at(-1).sec} san`);
+  assert.strictEqual(c.upMs, Ql.T.upMs);
+});
+test('müvəqqəti düşmədən sonra film tam ekrana keçir (ölçü dəyişir): qayıdış itmir', () => {
+  const clock = { t: 0 }, old = Ql.controller(Ql.ladder(1718, 1004));
+  run(old, { cap: 1, sent: 1, avail: 600 }, 60, clock);
+  assert.ok(run(old, { cap: 24, sent: 3, encMs: 14, avail: 600, playing: true }, 20, clock).soft);
+  const rungs = Ql.ladder(1920, 1080), c = Ql.controller(rungs, Ql.reindex(rungs, old.rung, { index: old.index, start: 0, hw: true }), old.goalIn(rungs, 0));
+  assert.strictEqual(Math.round(c.rung.h), 540);
+  const up = run(c, { cap: 24, sent: 24, encMs: 14, avail: 9000, playing: true }, 30, clock);
+  assert.strictEqual(up.to, 0, JSON.stringify(up));
+  assert.strictEqual(c.goalIn(rungs, 0), null);
+  // Prosessora görə 720p-də idi: yeni ölçüdə də 1080p-yə yox, 720p-yə qayıdır
+  const low = Ql.controller(Ql.ladder(1718, 1004), 2), t2 = { t: 0 };
+  run(low, { cap: 24, sent: 3, encMs: 14, avail: 600, playing: true }, 20, t2);
+  assert.strictEqual(Math.round(rungs[low.goalIn(rungs, 0)].h), 720);
+});
+test('internet həqiqətən zəifdirsə, müvəqqəti düşmə qalır və yellənmə yoxdur', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 }, log = wake(c, clock, false);
+  assert.strictEqual(Math.round(c.rung.h), 540);
+  assert.strictEqual(log.length, 1, JSON.stringify(log));
+});
+test('təxmin bir anlıq qalxsa, çatmayan pillələr bir-bir yoxlanılmır', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+  run(c, { cap: 1, sent: 1, avail: 600 }, 60, clock);
+  let s = 0, slow = 0;
+  const log = live(c, (r) => { s++; const over = r.need > 700; if (over) slow++; return { cap: 24, sent: over ? 8 : 24, encMs: 14, avail: s >= 17 && s <= 19 ? 2300 : 650, limit: over ? 'bandwidth' : 'none', playing: true }; }, 120, clock);
+  assert.deepStrictEqual(log.map((x) => [x.from, x.to]), [[0, 3], [3, 0], [0, 3]]);
+  assert.ok(slow <= 12, `${slow} san`);
+});
+test('1080p-yə çatmayan internet: hər pauza öyrənilmiş gözləməni silmir, ölçü yellənmir', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+  const link = (r) => ({ cap: 24, sent: r.need >= 1800 ? 12 : 24, encMs: 14, avail: r.need >= 1800 ? 1500 : 2200, limit: 'none', playing: true });
+  live(c, link, 900, clock);
+  const learned = c.upMs;
+  assert.ok(learned > Ql.T.upMs * 2, `${learned}`);
+  for (let k = 0; k < 5; k++) {
+    run(c, { cap: 1, sent: 1, avail: 600 }, 10, clock);
+    let s = 0;
+    const log = live(c, (r) => (s++ < 9 ? { cap: 24, sent: r.need > 600 ? 5 : 24, encMs: 14, avail: 600, limit: 'bandwidth', playing: true } : link(r)), 170, clock);
+    assert.deepStrictEqual(log.map((x) => x.why), ['network', 'recovered'], `${k}: ${JSON.stringify(log)}`);
+    assert.ok(c.index === 1 && c.upMs >= learned, `${c.index} ${c.upMs}`);
+  }
+});
+test('film gedərkən internet zəifləyirsə, düşmə müvəqqəti sayılmır', () => {
+  const c = Ql.controller(Ql.ladder(1920, 1080)), clock = { t: 0 };
+  run(c, OK30, 120, clock);
+  const r = run(c, { cap: 30, sent: 9, encMs: 5, avail: 600, limit: 'bandwidth' }, 30, clock);
+  assert.deepStrictEqual([r.why, r.soft], ['network', false]);
+});
+
 // ---------- Nəticə (diaqnostika) ----------
 const snap = (o = {}) => ({ t: 1, sys: { cpu: 20, ramFreeMB: 8000 }, yt: { paused: false, presentedFps: 30 }, ...o,
   media: { capture: { targetFps: 30 }, ...o.media, screen: { dir: 'out', capture: { capFps: 30 }, net: { availOutKbps: 9000, rttMs: 20 }, ...o.screen, out: { video: { encFps: 30, sentFps: 30, encMs: 6, powerEfficientEncoder: true, qualityLimitationReason: 'none', ...o.v } } } } });
@@ -221,6 +330,12 @@ test('verdict: 60 seçilib, tənzimləyici 30-a keçib və hər şey axıcıdır
   assert.deepStrictEqual(L.verdict(many(s)).filter((r) => r.level !== 'info' && r.level !== 'ok'), []);
 });
 
+test('verdict: 24 FPS-lik filmdə 35 ms normaldır; 30 FPS-lik film 24 kadrla tutulursa, yüklənmə görünür', () => {
+  const at = (film, cap) => stages(many(snap({ yt: { paused: false, presentedFps: film }, screen: { capture: { capFps: cap } }, v: { encFps: 24, sentFps: 24, encMs: 35 } })));
+  assert.ok(!at(24, 24).includes('kodlama'));
+  assert.ok(!at(undefined, 24).includes('kodlama'));
+  assert.ok(at(30, 24).includes('kodlama'));
+});
 test('verdict: ölçü yoxdursa uydurmur; dayanmış film günahlandırılmır; pozuq giriş çökdürmür', () => {
   assert.deepStrictEqual(L.verdict([]).map((r) => [r.level, r.stage]), [['info', 'paylaşım']]);
   assert.deepStrictEqual(stages(many(snap({ yt: { paused: true }, screen: { capture: { capFps: 1 } }, v: { sentFps: 1 } }))), []);
@@ -329,6 +444,15 @@ test('real ölçmə: 30 FPS-lik film donanda da 60 sayılmır; donma AMD-də tap
   assert.strictEqual(first('rtx'), null);
 });
 
+test('fpsWatch.rate: videonun öz sürəti; az ölçmədə və yeni videoda bilinmir', () => {
+  const w = Ql.fpsWatch(), s = series(23.976, 8);
+  w.push(s[0]); w.push(s[1]);
+  assert.strictEqual(w.rate, null);
+  s.slice(2).forEach((x) => w.push(x));
+  assert.strictEqual(w.rate, 24);
+  w.push({ ...s[7], vid: 2 });
+  assert.strictEqual(w.rate, null);
+});
 test('fpsWatch: 24/25/30 → 30, 48/50/60 → 60; pauza və sarıma pozmur; yeni video sıfırdan ölçülür', () => {
   for (const [f, want] of [[23.976, 30], [25, 30], [30, 30], [48, 60], [50, 60], [59.94, 60]]) {
     const w = Ql.fpsWatch(); series(f, 8).forEach((s) => w.push(s)); assert.strictEqual(w.fps, want, `${f}`);

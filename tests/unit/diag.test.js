@@ -495,6 +495,20 @@ test('statsScript: A → B → A keçidində hadisələr iki dəfə sayılmır',
   assert.ok(back.vid !== inB.vid);
 });
 
+test('pleyer shadow DOM-dadır: görüntüsüz yoxlama videosu yox, film tapılır', () => {
+  const { statsScript, _mediaScript } = require('../../main/media');
+  const mk = (o) => ({ readyState: 4, videoWidth: 0, duration: 1.02, currentTime: 0, buffered: { length: 0 }, getBoundingClientRect: () => ({ width: 100, height: 100 }), addEventListener() {}, ...o });
+  const probe = mk({}), film = mk({ videoWidth: 1920, videoHeight: 1080, duration: 6000, currentTime: 1160 }), small = mk({ videoWidth: 320, duration: 30, getBoundingClientRect: () => ({ width: 20, height: 20 }) });
+  const host = (v) => ({ shadowRoot: { querySelectorAll: (q) => (q === 'video' ? [v] : []) } });
+  for (const [light, shadow, want] of [[[probe], film, 6000], [[], film, 6000], [[film, small], probe, 6000], [[small, film], probe, 6000], [[probe], null, 1.02]]) {
+    const ctx = vm.createContext({ performance, getComputedStyle: () => ({}), document: { addEventListener() {}, querySelector: () => null, getElementById: () => null, visibilityState: 'visible', hidden: false,
+      querySelectorAll: (q) => (q === 'video' ? light : shadow ? [host(shadow)] : []) } });
+    vm.runInContext('window = globalThis', ctx);
+    assert.strictEqual(vm.runInContext(statsScript(false), ctx).d, want);
+    assert.strictEqual(vm.runInContext(_mediaScript('get', 0), ctx).d, want);
+  }
+});
+
 test('wlanWhy: icazə xətası "bağlı deyil" kimi göstərilmir', () => {
   const w = sysinfo.wlanWhy;
   assert.deepStrictEqual([w('').na, w('Network shell commands need location permission to access WLAN information.\nms-settings:privacy-location').na], ['failed', 'failed']);

@@ -22,7 +22,7 @@ function mkVideo(o) { // o: {d, loadMs, seekMs}
     set currentTime(x) { base = Math.max(0, Math.min(x, o.d)); bt = T; seeking = true; if (sk) sk.dead = true; at(0, () => fire('seeking')); sk = at(o.seekMs, () => { bt = T; seeking = false; }); },
     get paused() { return paused; }, get seeking() { return seeking; }, get readyState() { return rs; }, get duration() { return rs ? o.d : NaN; },
     get ended() { return v.currentTime >= o.d; }, get playbackRate() { return rate; }, set playbackRate(r) { base = v.currentTime; bt = T; rate = r; },
-    volume: 1, isConnected: true, buffered: { get length() { return rs >= 3 ? 1 : 0; }, start: () => 0, end: () => o.buf ?? o.d },
+    volume: 1, isConnected: true, get videoWidth() { return rs ? 1920 : 0; }, buffered: { get length() { return rs >= 3 ? 1 : 0; }, start: () => 0, end: () => o.buf ?? o.d },
     play() { if (paused) { base = v.currentTime; paused = false; bt = T; at(0, () => fire('play')); } return Promise.resolve(); },
     pause() { if (!paused) { base = v.currentTime; paused = true; at(0, () => fire('pause')); } },
     getBoundingClientRect: () => ({ width: 100, height: 100 }),

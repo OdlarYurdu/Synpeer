@@ -525,10 +525,11 @@ const t = async (name, fn) => { if (process.env.ONLY && !BASE.includes(name) && 
     const fps = () => win.evaluate(() => S.screenStream.getVideoTracks()[0].getSettings().frameRate);
     const until = (n) => win.waitForFunction((n) => Q.filmFps === n && !Q.fpsBusy, n, { timeout: 30000 });
     const live = () => win.evaluate(() => S.screenStream.id);
-    await win.evaluate(() => { store.set('wp-fps', '60'); return window.desktop.film.open('http://127.0.0.1:8766/'); });
-    await win.waitForFunction(() => S.film.url === 'http://127.0.0.1:8766/' && !S.film.loading, null, { timeout: 15000 });
-    await win.waitForTimeout(9000);
+    await win.evaluate(() => { store.set('wp-fps', '60'); return window.desktop.film.open('http://127.0.0.1:8766/cases/?m=film'); });
+    await win.waitForFunction(() => S.film.url.endsWith('/cases/?m=film') && !S.film.loading, null, { timeout: 15000 });
+    const native = await (await win.waitForFunction(() => Q.native, null, { timeout: 40000 })).jsonValue();
     ok(await fps() === 30, '60 FPS açıqdır, video 30 FPS → tutma 30-da qalır');
+    ok(native >= 28 && native <= 32, `Keyfiyyət idarəçisi videonun öz sürətini pleyerdən bilir: ${native}`);
     const id = await live();
     await win.evaluate(() => window.desktop.film.open('http://127.0.0.1:8766/fps60/'));
     const before = await win.evaluate(() => { window.__ctl = Q.ctl; return Q.ctl.rung.h; });

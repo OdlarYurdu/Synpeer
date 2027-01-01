@@ -14,19 +14,22 @@ const { S, filmAlive, toWin } = require('./state');
 // Partnyor da bunu işlədir — ona klaviatura/siçan yox, yalnız oynat/dayandır/irəli-geri verilir.
 // ---------------------------------------------------------------------------
 const MEDIA_ACTIONS = new Set(['get', 'toggle', 'play', 'pause', 'seek', 'seekTo']);
-// Kod sabitdir; yalnız rəqəm (dəyər) yoxlanılaraq daxil edilir. Nəticə main-də yenidən yoxlanılır.
-const mediaScript = (action, value) => `(() => {
-  const vids = [...document.querySelectorAll('video')];
-  if (!vids.length) {
+// Əsas video (v) və sahəsi (best): ən böyük görüntülü video. Bəzi pleyerlər (ok.ru) onu shadow DOM-da gizlədir, səhifədə isə
+// yalnız görüntüsüz yoxlama videosu qalır — onda gizli qatlara da baxılır
+const FIND = `const vids = [...document.querySelectorAll('video')];
+  if (!vids.some((x) => x.videoWidth > 0)) {
     const walk = (root, depth) => { if (depth > 4) return; for (const n of root.querySelectorAll('*')) if (n.shadowRoot) { vids.push(...n.shadowRoot.querySelectorAll('video')); walk(n.shadowRoot, depth + 1); } };
     try { walk(document, 0); } catch {}
   }
-  let v = null, best = 0;
+  let v = null, best = 0, pic = false;
   for (const x of vids) {
-    const r = x.getBoundingClientRect();
+    const r = x.getBoundingClientRect(), p = x.videoWidth > 0;
     const a = Math.max(0, r.width) * Math.max(0, r.height);
-    if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
-  }
+    if (a > 0 && (p === pic ? a > best : p) && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; pic = p; }
+  }`;
+// Kod sabitdir; yalnız rəqəm (dəyər) yoxlanılaraq daxil edilir. Nəticə main-də yenidən yoxlanılır.
+const mediaScript = (action, value) => `(() => {
+  ${FIND}
   // Pleyerin öz xəta ekranı (YouTube: "Something went wrong" / "An error occurred")
   let err = false, why = '';
   try {
@@ -96,7 +99,7 @@ async function filmMedia(action, value = 0, rescan = false) {
 // Pəncərəyə yalnız lazım olan sahələr gedir (daxili xəta/ilişmə işarələri yox)
 function publicMedia(st) {
   if (!st || !st.ok || st.t === null || st.t === undefined) return { ok: false };
-  return { ok: true, t: st.t, d: st.d, paused: st.paused, ended: st.ended, fps: watch.fps.fps };
+  return { ok: true, t: st.t, d: st.d, paused: st.paused, ended: st.ended, fps: watch.fps.fps, rate: watch.fps.rate };
 }
 
 // ---------------------------------------------------------------------------
@@ -109,12 +112,7 @@ const diagOpts = { signIn: false };
 const statsScript = (signIn) => `(() => {
   const D = window.__spDiag || (window.__spDiag = { vis: 0, waiting: 0, stalled: 0, seeking: 0, waitMs: 0, waitAt: 0, pres: 0, maxGap: 0, lastPres: 0, v: null, errs: 0, vid: 0, seen: new WeakSet() });
   if (!D.hooked) { D.hooked = true; document.addEventListener('visibilitychange', () => { D.vis++; }); }
-  let v = null, best = 0;
-  for (const x of document.querySelectorAll('video')) {
-    const r = x.getBoundingClientRect();
-    const a = Math.max(0, r.width) * Math.max(0, r.height);
-    if (a > best && (x.readyState > 0 || x.duration > 0)) { best = a; v = x; }
-  }
+  ${FIND}
   if (!v) return null;
   if (D.v !== v) {
     D.v = v; D.pres = null; D.lastPres = 0; D.maxGap = 0; D.waitAt = 0;
@@ -465,4 +463,4 @@ function onNavigated() {
 
 const setDiagOpts = (o) => { diagOpts.signIn = o?.signIn === true; };
 
-module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, healRecover, startMediaPoll, stopMediaPoll, resetFrame, viewSide, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _heal: heal, _healTick: healTick };
+module.exports = { setDiagOpts, cleanStats, statsScript, MEDIA_ACTIONS, control, smartReload, healRecover, startMediaPoll, stopMediaPoll, resetFrame, viewSide, playerFrame, onNavigated, filmMedia, publicMedia, cleanMedia, _mediaScript: mediaScript, _heal: heal, _healTick: healTick };

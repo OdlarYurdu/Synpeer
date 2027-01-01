@@ -421,14 +421,14 @@ test('reklam filmin üstündə ayrıca videoda gedir: film altında oynadılmır
   const s = await start(F);
   const pg = s.B.view, box = { width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 };
   pg.video.getBoundingClientRect = () => box;
-  const ad = { isConnected: true, paused: false, ended: false, readyState: 4, duration: 20, getBoundingClientRect: () => box, addEventListener() {}, removeEventListener() {} };
+  const ad = { isConnected: true, paused: false, ended: false, readyState: 4, duration: 20, videoWidth: 1280, getBoundingClientRect: () => box, addEventListener() {}, removeEventListener() {} };
   pg.videos = [pg.video, ad];
   await s.run(6000); // sayt filmi özü dayandırmayıb
   assert.ok(pg.video.paused, 'film reklamın altında oynayır');
   assert.ok(s.A.view.video.paused, 'sahib gözləmir');
   pg.videos = [pg.video]; await s.run(6000);
   await together(s, 'reklamdan sonra');
-  for (const [why, x] of [['fonda təkrarlanan', { ...ad, loop: true }], ['görünməyən', { ...ad, checkVisibility: () => false }]]) {
+  for (const [why, x] of [['fonda təkrarlanan', { ...ad, loop: true }], ['görünməyən', { ...ad, checkVisibility: () => false }], ['görüntüsüz yoxlama', { ...ad, videoWidth: 0 }]]) {
     pg.videos = [pg.video, x]; await s.run(5000);
     await together(s, why + ' video reklam deyil');
   }

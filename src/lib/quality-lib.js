@@ -15,7 +15,7 @@
     { h: 540, kbps: 2200, need: 450 },
     { h: 360, kbps: 1000, need: 0, netOnly: true }, // yalnız internet çox zəif olanda
   ];
-  const T = { grace: 5000, badSec: 6, severeSec: 3, firstUpMs: 8000, upMs: 20000, upMaxMs: 300000, trialMs: 20000, futileMs: 300000, futileMaxMs: 1800000 };
+  const T = { grace: 5000, badSec: 6, severeSec: 3, firstUpMs: 8000, upMs: 20000, upMaxMs: 300000, trialMs: 20000, futileMs: 300000, futileMaxMs: 1800000, stillSec: 5, wakeMs: 20000 };
 
   // 1080p-də aparat kodlayıcısı ilə əlavə bitrate: yalnız ölçülmüş bant genişliyi bir müddət xeyli artıq qalanda verilir,
   // çatmayanda dərhal geri alınır (kamera və səs ayrıca bağlantıdadır, onlara yer qalmalıdır). Hər geri alınmadan sonra növbəti
@@ -71,8 +71,9 @@
   }
 
   // Bir saniyəlik ölçmənin qiyməti. Səbəb: capture yoxdur (idle) | capture | cpu | network | receiver
-  // m: { cap, sent, encMs, avail, limit, playing, rx: { recv, dec } }; playing — Kino-da film həqiqətən oynayır
-  function judge(m, rung) {
+  // m: { cap, sent, encMs, avail, limit, playing, film, rx: { recv, dec } }; playing — Kino-da film həqiqətən oynayır,
+  // film — videonun öz kadr sürəti (pleyer göstərirsə); beat — filmin tempi (pace): 24 FPS-lik filmdə bir kadra 33 yox, 41 ms vaxt var
+  function judge(m, rung, beat = rung.fps) {
     const fps = rung.fps;
     // Film oynayır, amma görüntü seyrək tutulur: GPU çatdırmır (kodlayıcıya az kadr gəlir, ona görə aşağıda görünməzdi)
     const need = Math.min(fps, 30) * 0.65;
@@ -83,18 +84,31 @@
     // Təxmin tək başına dəlil deyil: sakit səhnədə az bit gedir və Chromium-un bant təxmini aşağı qala bilər
     const net = Number.isFinite(m.avail) && m.avail > 0 && m.avail < rung.need;
     if (net && (m.limit === 'bandwidth' || ratio < 0.92)) return { state: 'bad', why: 'network', severe: m.avail < rung.need * 0.5 };
-    if (Number.isFinite(m.encMs) && m.encMs > 950 / fps) return { state: 'bad', why: 'cpu', severe: m.encMs > 2000 / fps };
+    if (Number.isFinite(m.encMs) && m.encMs > 950 / beat) return { state: 'bad', why: 'cpu', severe: m.encMs > 2000 / beat };
     if (ratio < 0.8) return { state: 'bad', why: m.limit === 'bandwidth' ? 'network' : 'cpu', severe: ratio < 0.5 };
     const rx = m.rx;
     if (rx && rx.recv >= 10 && Number.isFinite(rx.dec) && rx.dec < rx.recv * 0.75) return { state: 'bad', why: 'receiver', severe: rx.dec < rx.recv * 0.5 };
-    const calm = ratio >= 0.92 && !(m.encMs > 650 / fps) && !(rx && rx.recv >= 10 && rx.dec < rx.recv * 0.92);
+    const calm = ratio >= 0.92 && !(m.encMs > 650 / beat) && !(rx && rx.recv >= 10 && rx.dec < rx.recv * 0.92);
     return { state: calm ? 'good' : 'fair' };
   }
 
   // Axıcılıq 0..1: zəncirin ən zəif halqasının fps-i / mümkün olan fps
-  function flow(m, rung) {
+  function flow(m, rung, beat = rung.fps) {
     const f = Math.min(m.cap, m.sent, m.rx && m.rx.recv >= 10 ? m.rx.dec : Infinity);
-    return f / (m.playing ? rung.fps : Math.min(rung.fps, m.cap));
+    return Math.min(1, f / (m.playing ? beat : Math.min(rung.fps, m.cap)));
+  }
+  // Filmin öz tempi (24–30): pleyer videonun sürətini göstərirsə, odur; göstərmirsə, son 2 dəqiqənin tutma sürəti. 23-dən az
+  // tutma film tempi deyil, geri qalmadır — onda, eləcə də 60 FPS-lik pillədə pillənin öz sürəti götürülür
+  function pace() {
+    const list = [];
+    return {
+      push(cap) { if (cap >= 10) { list.push(cap); if (list.length > 120) list.shift(); } },
+      beat(rung, film) {
+        if (rung.fps > 30) return rung.fps;
+        const p = film >= 10 ? film : [...list].sort((a, b) => a - b)[Math.floor(list.length * 0.8)];
+        return film >= 10 || p >= 22.5 ? Math.min(rung.fps, Math.max(24, p)) : rung.fps;
+      },
+    };
   }
   // Neçə pillə düşmək: 60 → 30 fps həmişə bir pillə; kompüter çatdırmırsa piksel sayı axıcılığa mütənasib azaldılır
   // (11/30 fps ⇒ pikselin ~40%-i); internet çatmırsa mövcud sürətə sığan pillə
@@ -111,10 +125,18 @@
   // Vəziyyət maşını: tick(ölçmə, vaxt) → null və ya { from, to, why }.
   // Hər düşmə sınaqdır: axıcılıq nəzərəçarpacaq artmasa (darboğaz ölçü deyil — məs. videokart başqa işlə doludur),
   // ölçü geri qaytarılır ('no-gain') və bir müddət təkrar yoxlanılmır: həm bulanıq, həm də qırıq görüntü olmasın.
-  function controller(rungs, start = 0) {
-    let i = start, since = null, bad = 0, badAt = {}, sum = 0, n = 0, goodFrom = 0, raisedAt = 0;
+  // goal — müvəqqəti düşmədən sonra qayıdılacaq pillə (pəncərə ölçüsü dəyişəndə əvvəlki idarəçidən keçir)
+  function controller(rungs, start = 0, goal = null) {
+    let i = start, since = null, bad = 0, badAt = {}, sum = 0, n = 0, goodFrom = 0, raisedAt = 0, raisedFrom = 0;
     let upMs = start > 0 ? T.firstUpMs : T.upMs; // ehtiyatla aşağıdan başlayan: ilk yoxlama tez
     let trial = null, futileUntil = 0, futileMs = T.futileMs;
+    // Səhifə hərəkətsiz qalanda az bit gedir və Chromium-un internet təxmini çox aşağı düşür. Film başlayanda bu təxmin bir
+    // neçə saniyə yanlış qalır: həmin vaxtdakı 'network' düşməsi müvəqqətidir, təxmin düzələn kimi əvvəlki pilləyə (home) qayıdılır
+    let still = 0, wokeAt = -Infinity, home = goal !== null && goal < start ? goal : null;
+    // keep — müvəqqəti düşmədən əvvəl öyrənilmiş gözləmə (hər pauzada sıfırlansaydı, zəif internetdə ölçü yellənərdi);
+    // settled — qalxma 1 dəqiqə dözsə, növbəti qalxmaya qədər gözləmə
+    let keep = T.upMs, settled = T.upMs;
+    const film = pace();
     const calm = () => { bad = 0; badAt = {}; sum = 0; n = 0; };
     const move = (to, why, now) => {
       const from = i;
@@ -126,14 +148,19 @@
       get index() { return i; },
       get rung() { return rungs[i]; },
       get upMs() { return upMs; },
+      // Yeni pillələrdə (pəncərə ölçüsü dəyişib) müvəqqəti düşmədən sonra qayıdılacaq yer; first — onların başlanğıcı
+      goalIn(next, first) { return home === null ? null : home === 0 ? first : reindex(next, rungs[home], { start: first }); },
       tick(m, now) {
-        if (since === null) since = now;
+        if (since === null) since = wokeAt = now; // paylaşım və ya yeni ölçü təzəcə başlayıb: təxmin hələ oturuşmayıb
         if (now - since < T.grace) return null; // yeni ölçüdə kodlayıcı və şəbəkə təxmini oturuşur
-        const j = judge(m, rungs[i]);
-        if (j.state === 'idle') { calm(); goodFrom = 0; return null; }
+        if (Number.isFinite(m.sent)) film.push(m.cap);
+        const beat = film.beat(rungs[i], m.film), j = judge(m, rungs[i], beat);
+        if (j.state === 'idle') { still++; calm(); goodFrom = 0; return null; }
+        if (still >= T.stillSec) { wokeAt = now; raisedAt = 0; } // pauzadan əvvəlki qalxma bu düşməyə görə uğursuz sayılmasın
+        still = 0;
         if (trial && j.why === 'network') trial = null; // sınaq vaxtı internet düşdü — müqayisə mənasızdır
         if (trial) {
-          trial.sum += flow(m, rungs[i]);
+          trial.sum += flow(m, rungs[i], beat);
           if (++trial.n < T.badSec) return null;
           const { from, before } = trial, after = trial.sum / trial.n;
           trial = null;
@@ -148,7 +175,7 @@
           goodFrom = 0;
           bad += j.severe ? T.badSec / T.severeSec : 1;
           badAt[j.why] = (badAt[j.why] || 0) + 1;
-          sum += flow(m, rungs[i]); n++;
+          sum += flow(m, rungs[i], beat); n++;
           if (bad < T.badSec) return null;
           const why = Object.entries(badAt).sort((a, b) => b[1] - a[1])[0][0];
           const before = sum / n;
@@ -156,21 +183,33 @@
           // Yuxarı cəhd alınmadı → dərhal geri (faydasızlıq müddətində də), növbəti cəhd daha gec
           const failedRaise = raisedAt && now - raisedAt < T.trialMs;
           if (to === i || (why !== 'network' && !failedRaise && now < futileUntil)) { calm(); return null; }
+          const soft = why === 'network' && !failedRaise && now - wokeAt < T.wakeMs;
+          if (soft) {
+            if (home === null) { home = i; keep = Math.max(upMs, T.upMs); }
+            upMs = T.firstUpMs;
+          } else if (home !== null) { home = null; upMs = failedRaise ? T.upMs : keep; }
           if (failedRaise) upMs = Math.min(T.upMaxMs, upMs * 2);
           raisedAt = 0;
           if (why !== 'network' && !failedRaise) trial = { from: i, before, sum: 0, n: 0 };
-          return move(failedRaise ? i + 1 : to, why, now);
+          // Alınmayan qalxma: bir pillə geri; internetə görədirsə, sürətə sığana, ən çoxu qalxmanın başladığı pilləyə
+          const back = why === 'network' ? Math.min(to, raisedFrom) : i + 1;
+          return { ...move(failedRaise ? back : to, why, now), soft };
         }
         bad = Math.max(0, bad - 1);
         if (!bad) calm();
         if (j.state !== 'good') { goodFrom = 0; return null; }
         goodFrom ||= now;
-        if (raisedAt && now - raisedAt > 60000) { raisedAt = 0; upMs = T.upMs; }
+        if (raisedAt && now - raisedAt > 60000) { raisedAt = 0; if (home === null) upMs = settled; }
         const up = rungs[i - 1];
         if (!up || now - goodFrom < upMs) return null;
         if (Number.isFinite(m.avail) && m.avail > 0 && m.avail < up.need * 1.15) return null; // şəbəkə hələ çatmır
-        const r = move(i - 1, 'recovered', now);
-        upMs = Math.max(upMs, T.upMs);
+        let to = i - 1;
+        if (home !== null && m.avail > 0) while (to > home && m.avail >= rungs[to - 1].need * 1.15) to--;
+        settled = home === null ? T.upMs : keep;
+        if (home !== null && to <= home) home = null;
+        raisedFrom = i;
+        const r = move(to, 'recovered', now);
+        if (home === null) upMs = Math.max(upMs, settled);
         raisedAt = now;
         return r;
       },
@@ -217,6 +256,8 @@
     let prev = null, list = [], fps = 30;
     return {
       get fps() { return fps; },
+      // Videonun öz sürəti (itkisiz ölçmələrin ortancası); hələ bilinmirsə, null
+      get rate() { const c = list.filter((x) => !x.lost).map((x) => x.f); return c.length >= 3 ? Math.round(median(c) * 10) / 10 : null; },
       push(s) {
         if (!s || !prev || s.vid !== prev.vid || s.total < prev.total) list = []; // başqa video: köhnə ölçmələr qarışmasın
         if (comparable(prev, s) && s.t - prev.t > 0.5) {
@@ -249,5 +290,5 @@
     };
   }
 
-  return { BOOST, bitrate, reindex, fpsWatch, freezeWatch, STEPS, T, eqHeight, ladder, startIndex, judge, flow, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
+  return { BOOST, bitrate, reindex, fpsWatch, freezeWatch, STEPS, T, eqHeight, ladder, startIndex, judge, flow, pace, downTo, controller, H264_PROFILES, h264Type, h264Profile, h264First };
 });
